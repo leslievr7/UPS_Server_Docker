@@ -47,6 +47,15 @@ if [ -f /app/version_info.py ]; then
     cd /app && python3 version_info.py info
 fi
 
+# --- 0b. Clear pid files left by the previous run ---
+# A restarted container (host reboot, docker restart) keeps its files but none
+# of its processes. Old pid files then name process numbers that this run may
+# already have given to something else: rsyslogd refused to start ("pidfile
+# '/run/rsyslogd.pid' and pid 17 already exist"), which stopped the whole
+# container, and NUT signals whatever process an old pid file names. Nothing
+# has been started yet, so every pid file here is stale.
+rm -f /run/rsyslogd.pid /run/crond.pid /run/nut/*.pid /var/run/nut/*.pid
+
 # --- 1. Initialize NUT ---
 echo "Initializing NUT state file..."
 touch /var/run/nut/virtual.device
@@ -60,7 +69,12 @@ upsd -u root
 
 # --- 2. Start Rsyslog Service ---
 echo "Starting rsyslog daemon..."
-rsyslogd
+# Only system logging depends on rsyslog (power_manager.py writes its own log
+# and falls back to it alone), so a failure here mustn't stop the power checks,
+# the web UI or the API from starting.
+if ! rsyslogd; then
+    echo "Warning: rsyslog didn't start. Continuing without system logging."
+fi
 
 # --- 3. Setup and Start Cron Service (Universal Timezone Solution) ---
 echo "Setting up cron job with Timezone: ${TZ:-UTC}"
