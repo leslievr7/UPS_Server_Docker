@@ -48,3 +48,9 @@ config/web_auth.json
 config/power_manager.conf.bak
 config/.power_manager.conf.lock
 config/.power_manager.conf.*.tmp
+
+# Power-cut history for the History page (app/outage_history.py)
+config/power_history.json
+config/power_history_current.json
+config/power_history_wakes.jsonl
+config/power_history*.tmp

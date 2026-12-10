@@ -73,6 +73,9 @@
         <a href="{{ url_for('index') }}" {% if active == 'index' %}aria-current="page"{% endif %}>
           {{ ui.icon('layout-dashboard') }}<span>Dashboard</span>
         </a>
+        <a href="{{ url_for('history') }}" {% if active == 'history' %}aria-current="page"{% endif %}>
+          {{ ui.icon('history') }}<span>History</span>
+        </a>
         <a href="{{ url_for('config') }}" {% if active == 'config' %}aria-current="page"{% endif %}>
           {{ ui.icon('settings') }}<span>Settings</span>
         </a>

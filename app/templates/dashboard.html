@@ -3,7 +3,10 @@
 
 {% block content %}
 <div class="page-header">
-  <h1>Dashboard</h1>
+  <div>
+    <h1>Dashboard</h1>
+    {% if last_cut %}<p class="small">{{ last_cut }} · <a class="link" href="{{ url_for('history') }}">View history</a></p>{% endif %}
+  </div>
   <span class="live-chip" id="live-chip" data-side="bottom" data-align="end"
         data-tooltip="{% if view and view.watch_stale %}The UPS server stopped checking the power{% else %}The UPS server checks power every 10 s{% endif %}{% if view and view.checked_local %} · last check {{ view.checked_local }}{% endif %}">
     <span class="status" id="live-label"

@@ -27,6 +27,8 @@ from api import API_TOKEN, get_ups_name, get_server_ip, read_power_state
 from battery_monitor import BatteryMonitor
 from dashboard_view import build_dashboard
 import config_store
+import history_view
+import outage_history
 import machine_roles
 import reachability
 import web_auth
@@ -324,7 +326,26 @@ def index():
         app.logger.error(f"Error building dashboard: {e}", exc_info=True)
         flash(f'Error loading the dashboard: {str(e)}', 'error')
         view = None
-    return render_template('dashboard.html', view=view)
+    try:
+        last_cut = history_view.last_power_cut(outage_history.load_history(),
+                                               outage_history.load_current())
+    except Exception as e:  # a missing or damaged record never breaks the dashboard
+        app.logger.warning(f"Could not read the power-cut history: {e}")
+        last_cut = None
+    return render_template('dashboard.html', view=view, last_cut=last_cut)
+
+
+@app.route('/history')
+def history():
+    """Past power cuts and test runs, newest first."""
+    try:
+        view = history_view.build_history(outage_history.load_history(),
+                                          outage_history.load_current())
+    except Exception as e:
+        app.logger.error(f"Error building the history page: {e}", exc_info=True)
+        flash(f'Error loading the history: {str(e)}', 'error')
+        view = None
+    return render_template('history.html', view=view)
 
 
 @app.route('/dashboard/live')
@@ -752,6 +773,17 @@ def delete_schedule(section):
         
     return redirect(url_for('config') + '#schedules')
 
+def note_wake_press(ip, name):
+    """Add a dashboard Wake press to the History page. Never fails the press."""
+    if not ip:
+        return
+    try:
+        _, recorded_hosts = get_reachability()
+        outage_history.wake_pressed(ip, name, is_reachable(ip, recorded_hosts))
+    except Exception as e:
+        app.logger.warning(f"Could not note the Wake press in the history: {e}")
+
+
 @app.route('/wol/<section>', methods=['POST'])
 def wake_host(section):
     """Send Wake-on-LAN to specific host"""
@@ -770,6 +802,7 @@ def wake_host(section):
             return jsonify({'success': False, 'message': 'MAC address not found'})
         
         if send_wol(mac, broadcast_ip):
+            note_wake_press(host.get('IP'), name)
             return jsonify({'success': True, 'message': f'Wake-on-LAN sent to {name}'})
         else:
             return jsonify({'success': False, 'message': f'Failed to send Wake-on-LAN to {name}'})

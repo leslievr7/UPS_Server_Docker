@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}History - UPS Server{% endblock %}
+
+{% macro event_head(e) %}
+  <span class="event-icon">{{ ui.icon({'cut': 'unplug', 'test': 'flask-conical', 'ups_power': 'battery-warning', 'wake': 'power'}.get(e.kind, 'activity')) }}</span>
+  <span class="event-title">
+    <h3>{{ e.title }}</h3>
+    <span class="event-when">{{ e.day }}, {{ e.time }}{% if e.subtitle %} · {{ e.subtitle }}{% endif %}</span>
+  </span>
+  <span class="event-length">
+    {% if e.length %}
+    <span class="strong nums">{{ e.length }}</span>
+    <span class="xsmall">{{ e.length_unit }}</span>
+    {% endif %}
+  </span>
+  <span class="event-chevron">{% if e.expandable %}{{ ui.icon('chevron-down') }}{% endif %}</span>
+  <span class="event-outcome cluster">
+    {% if e.outcome %}
+      {% set label, tone, glyph = e.outcome %}
+      <span class="badge" data-variant="{{ tone }}">{% if glyph %}{{ ui.icon(glyph, cls='icon-spin' if glyph == 'loader-circle' else '') }}{% endif %}{{ label }}</span>
+    {% endif %}
+    {% if e.summary %}<span class="small muted">{{ e.summary }}</span>{% endif %}
+  </span>
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>History</h1>
+    <p>Power cuts, test runs and Wake presses, newest first.</p>
+  </div>
+  {% if view and view.count %}
+  <div class="history-filter" role="group" aria-label="Show">
+    <button type="button" data-filter="all" aria-pressed="true">All</button>
+    <button type="button" data-filter="cut" aria-pressed="false">Power cuts<span class="count">{{ view.counts.cut }}</span></button>
+    <button type="button" data-filter="test" aria-pressed="false">Test runs<span class="count">{{ view.counts.test }}</span></button>
+  </div>
+  {% endif %}
+</div>
+
+{% if not view %}
+  {% call ui.empty_state("The history couldn't load", "Check that the config folder is readable, then reload the page.", 'circle-alert') %}{% endcall %}
+{% elif not view.count %}
+  {% call ui.empty_state("No power cuts yet",
+       "Power cuts, test runs and Wake presses will show up here, with what each machine did. " ~
+       ("Recording started on " ~ view.since ~ "." if view.since else "Recording starts when the power manager next runs."),
+       'history') %}{% endcall %}
+{% else %}
+<div class="stack stack-xl" id="history-list">
+  {% for month in view.months %}
+  <section data-month>
+    <h2 class="history-month">{{ month.name }}</h2>
+    {% for e in month.entries %}
+      {% if not e.expandable %}
+      <div class="event" data-kind="{{ e.kind }}" data-group="{{ e.group }}"><div class="event-head">{{ event_head(e) }}</div></div>
+      {% else %}
+      <details class="event" data-kind="{{ e.kind }}" data-group="{{ e.group }}" {% if e.open %}open{% endif %}>
+        <summary class="event-head">{{ event_head(e) }}</summary>
+        <div class="event-body">
+          <div>
+            <h4>What happened</h4>
+            <ol class="timeline">
+              {% for item in e.timeline %}
+              <li>
+                <time class="nums">{{ item.time }}</time>
+                <span class="dot" data-tone="{{ item.tone }}">{{ ui.icon(item.icon) }}</span>
+                <div>
+                  <strong>{{ item.text }}</strong>
+                  {% if item.note %}<span class="note">{{ item.note }}</span>{% endif %}
+                </div>
+              </li>
+              {% endfor %}
+            </ol>
+          </div>
+          <div>
+            <h4>Machines</h4>
+            {% if e.machines %}
+            <div class="machine-rows">
+              {% for m in e.machines %}
+              <div class="machine-row">
+                <div class="spread">
+                  <span class="strong small">{{ m.name }}</span>
+                  <span class="badge" data-variant="{{ m.tone }}">{{ m.label }}</span>
+                </div>
+                {% if m.facts %}
+                <dl>
+                  {% for label, value in m.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+                </dl>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
+            <p class="small muted">{{ 'No machine has reported anything yet.' if e.in_progress else 'No machine reported anything during this one.' }}</p>
+            {% endif %}
+          </div>
+        </div>
+      </details>
+      {% endif %}
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <p class="small muted" id="history-none" hidden>Nothing of this kind yet.</p>
+  {% if view.since %}<p class="small muted">Recording started on {{ view.since }}. Earlier power cuts are only in the logs.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  'use strict';
+  var buttons = document.querySelectorAll('.history-filter button');
+  var none = document.getElementById('history-none');
+  function show(kind) {
+    var shown = 0;
+    document.querySelectorAll('#history-list [data-month]').forEach(function (month) {
+      var inMonth = 0;
+      month.querySelectorAll('.event').forEach(function (ev) {
+        var visible = kind === 'all' || ev.dataset.group === kind;
+        ev.hidden = !visible;
+        if (visible) inMonth++;
+      });
+      month.hidden = inMonth === 0;
+      shown += inMonth;
+    });
+    if (none) none.hidden = shown > 0;
+    buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.filter === kind)); });
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { show(b.dataset.filter); });
+  });
+})();
+</script>
+{% endblock %}

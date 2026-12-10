@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import client_status
 import config_store
 import machine_roles
+import outage_history
 import reachability
 from battery_monitor import BatteryMonitor
 from power_source import (
@@ -685,8 +686,11 @@ class PowerManager:
             if previous:
                 log.info("A sentinel answered again; the silence was not a power cut.")
                 self._write_silent_checks(0)
+                self._history(outage_history.silence_ended)
             return False
 
+        if not previous:
+            self._history(outage_history.silence_started)
         count = min(previous + 1, OUTAGE_CONFIRM_CHECKS)
         saved = self._write_silent_checks(count) if count != previous else True
         if self.real_fail_notified or count >= OUTAGE_CONFIRM_CHECKS or not saved:
@@ -727,10 +731,12 @@ class PowerManager:
                              + self._battery_context() + self._shutdown_plan())
             self.real_fail_notified = True
             alert_sent = True
+            self._history(outage_history.cut_declared)
         elif state_changed and not self.real_power_offline:
             # Nothing is actually wrong - the simulation is forcing OFFLINE.
             self.notifier.send("SIMULATION_MODE", "[UPS] INFO: Power Outage Simulation Active",
                              "Power outage simulation is active. UPS status set to 'On Battery, Low Battery' for testing.")
+            self._history(lambda: outage_history.test_started(schedule=self._active_schedule_name()))
 
         # Always save state to persist interruption flags (even if state hasn't changed)
         should_save = state_changed or self.simulation_interrupted or alert_sent
@@ -760,6 +766,7 @@ class PowerManager:
 
             if self.simulation_interrupted:
                 log.debug(f"Handling restoration after interrupted simulation. Interrupted flag: {self.simulation_interrupted}, Schedule info: {self.interrupted_schedule_info}")
+                self._history(outage_history.power_back)
 
                 # Check if we should restore simulation mode. Asking the
                 # schedule again rather than comparing HH:MM strings against a
@@ -815,8 +822,10 @@ class PowerManager:
                 # Previous state was regular simulation - send simulation stop notification
                 self.notifier.send("SIMULATION_MODE", "[UPS] INFO: Power Outage Simulation Stopped",
                                  f"Power outage simulation ended after ~{duration} mins.")
+                self._history(outage_history.test_ended)
             else:
                 # Previous state was real power failure - send power restored notification
+                self._history(outage_history.power_back)
                 self.notifier.send("POWER_RESTORED", "[UPS] INFO: Power Restored",
                                  f"Power restored after ~{duration} mins. Waiting {wol_delay} mins for WoL."
                                  + self._battery_context())
@@ -934,6 +943,7 @@ class PowerManager:
                 self._update_client_status_json(ip, "wol_sent")
                 log.info(f"WoL packet sent successfully to {name} ({ip})")
                 self._watch_wol(ip)
+                self._history(outage_history.wol_sent, ip, name)
                 return 'sent'
 
             log.error(f"Failed to send WoL packet to {name} ({ip}): {wol_result.stderr.decode()}")
@@ -1095,6 +1105,7 @@ class PowerManager:
             self._update_client_status_json(ip, "wol_no_response")
             entry['alerted'] = True
             changed = True
+            self._history(outage_history.wol_no_answer, ip, name, waited_minutes=waited)
 
             broadcast = params.get('BROADCAST_IP', self.config.get('DEFAULT_BROADCAST_IP'))
             retry = ("One more packet was sent just now." if result == 'sent'
@@ -1119,6 +1130,43 @@ class PowerManager:
 
         if changed:
             self._write_wol_watch(watch)
+
+    def _history(self, record, *args, **kwargs):
+        """Add one entry to the power-cut history (outage_history.py).
+
+        The history is only for the History page. Nothing here may ever get in
+        the way of the power logic, so any failure is logged and dropped.
+        """
+        try:
+            record(*args, **kwargs)
+        except Exception as e:
+            log.warning(f"Could not update the power-cut history: {e}")
+
+    def _active_schedule_name(self):
+        """Name of the schedule that has test mode on right now, or None."""
+        sim = self._should_simulation_be_active_now()
+        if not sim.get('active'):
+            return None
+        params = sim.get('params')
+        name = params.get('NAME') if isinstance(params, dict) else None
+        return name or sim.get('schedule')
+
+    def _record_history(self):
+        """Follow each machine through the current power cut or test run."""
+        def follow():
+            outage_history.ensure_started()
+            outage_history.record_wake_presses()
+            if not outage_history.has_current():
+                return
+            try:
+                with open(CLIENT_STATUS_FILE, 'r') as f:
+                    statuses = json.load(f)
+            except (IOError, OSError, ValueError):
+                statuses = {}
+            hosts = {p.get('IP'): p.get('NAME', p.get('IP'))
+                     for p in self.wake_hosts.values() if p.get('IP')}
+            outage_history.observe(hosts, statuses, self.host_results)
+        self._history(follow)
 
     def _battery_context(self):
         """Battery summary to append to notification bodies, or '' if unavailable."""
@@ -1388,6 +1436,8 @@ class PowerManager:
                 + self._battery_context() + self._shutdown_plan()
             )
             notified = True
+            first_seen = time.time() - (consecutive - 1) * CHECK_INTERVAL_SECONDS
+            self._history(outage_history.ups_lost_power, first_seen)
 
         elif notified and not on_battery:
             log.info("BATTERY-ONLY OUTAGE cleared: the battery is on mains again.")
@@ -1397,6 +1447,7 @@ class PowerManager:
                 + self._battery_context()
             )
             notified = False
+            self._history(outage_history.ups_power_back)
 
         self._write_battery_outage(consecutive, notified)
 
@@ -1869,6 +1920,10 @@ class PowerManager:
             # After the handlers, so a WoL packet sent on this very pass is
             # already being watched, and a new outage has already cleared it.
             self._check_wol_watch()
+
+            # After the WoL check, so this pass's wake-up signals are recorded
+            # before a machine can count as back.
+            self._record_history()
 
             self._check_client_statuses()
             

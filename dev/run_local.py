@@ -173,6 +173,7 @@ class World:
     def __init__(self):
         self.lock = threading.RLock()
         self.grid_on = True
+        self.ups_fed = True     # False: the UPS is unplugged, the house still has power
         self.machines = {}      # ip -> state
         self.battery = {'soc': 96.0, 'voltage': 13.4, 'current': 0.8}
         self.events = collections.deque(maxlen=60)
@@ -292,7 +293,7 @@ class World:
 
     def _tick_battery(self):
         b = self.battery
-        if self.grid_on:
+        if self.grid_on and self.ups_fed:
             if b['soc'] < 100:
                 b['soc'] = min(100.0, b['soc'] + 0.05)
                 b['current'] = 6.0
@@ -458,7 +459,7 @@ def make_vbm_app():
     def status():
         with WORLD.lock:
             b = dict(WORLD.battery)
-            grid = WORLD.grid_on
+            grid = WORLD.grid_on and WORLD.ups_fed
         draw = -b['current'] if b['current'] < 0 else 0
         remaining = int((b['soc'] - 50) / 100 * 100 / draw * 60) if draw and b['soc'] > 50 else None
         return jsonify({
@@ -500,6 +501,7 @@ def register_dev_routes(web_app, power_manager):
             power_manager.save_setting_to_config('POWER_SIMULATION_MODE', 'false')
         with WORLD.lock:
             WORLD.grid_on = True
+            WORLD.ups_fed = True
             for m in WORLD.machines.values():
                 m.update(on=True, agent=True, wakes=True, boot_at=None,
                          off_at=None, flag_since=None)
@@ -512,6 +514,9 @@ def register_dev_routes(web_app, power_manager):
         'test_off': lambda: (set_setting('POWER_SIMULATION_MODE', 'false'), WORLD.log("Test mode switched OFF")),
         'battery_on': lambda: (set_setting('BATTERY_ENABLED', 'true'), WORLD.log("Battery monitor enabled")),
         'battery_off': lambda: (set_setting('BATTERY_ENABLED', 'false'), WORLD.log("Battery monitor disabled")),
+        'ups_unplug': lambda: (setattr(WORLD, 'ups_fed', False),
+                               WORLD.log("UPS unplugged - the house still has power")),
+        'ups_plug': lambda: (setattr(WORLD, 'ups_fed', True), WORLD.log("UPS plugged back in")),
         'normal': preset_normal,
     }
 
@@ -595,6 +600,7 @@ PANEL_HTML = """<!doctype html>
   <button data-a="grid_on">Power back</button>
   <button data-a="test_on">Test mode on</button><button data-a="test_off">Test mode off</button>
   <button data-a="battery_on">Battery monitor on</button><button data-a="battery_off">Battery monitor off</button>
+  <button data-a="ups_unplug">Unplug the UPS</button><button data-a="ups_plug">Plug the UPS back in</button>
   <p id="summary"></p></section>
  <section><h2>Pretend battery</h2><div id="battery"></div></section>
  <section class="full"><h2>Pretend machines</h2>
@@ -644,6 +650,9 @@ def main():
     import api
     remap(api)
     api.API_TOKEN = api.load_api_token()
+
+    import outage_history
+    remap(outage_history)
 
     import power_manager
     remap(power_manager)
