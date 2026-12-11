@@ -20,6 +20,22 @@
 
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
 
+{# Beside a Save button; only visible while that form has unsaved edits (settings-forms.js). #}
+{% macro unsaved() -%}
+<button type="button" class="btn" data-variant="ghost" data-size="icon" aria-label="Undo changes" data-tooltip="Undo changes" data-side="top" data-unsaved data-undo hidden>{{ ui.icon('undo-2') }}</button>
+<span class="unsaved-note" role="status" data-unsaved hidden>Unsaved changes</span>
+{%- endmacro %}
+
+{# Tries out the saved settings. With unsaved edits it saves them first, and says so. #}
+{% macro test_button(form, glyph, label, unsaved_label, busy) -%}
+<button type="submit" class="btn" data-variant="outline" form="{{ form }}" data-busy="{{ busy }}">
+  {{ ui.icon(glyph) }}<span data-no-edits>{{ label }}</span><span data-unsaved hidden>{{ unsaved_label }}</span>
+</button>
+{%- endmacro %}
+
+{# Where settings-forms.js shows why a pop-up's form wasn't saved. #}
+{% macro form_error() %}<p class="field-warning form-error" role="alert" data-form-error hidden>{{ ui.icon('triangle-alert') }}<span></span></p>{% endmacro %}
+
 {% block content %}
 <div class="page-header">
   <div>
@@ -37,6 +53,7 @@
     <button type="button" role="tab" id="tab-{{ key }}" aria-controls="panel-{{ key }}" data-tab="{{ key }}"
             aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ '0' if loop.first else '-1' }}">
       {{ ui.icon(glyph) }}<span>{{ label }}</span>
+      <span class="tab-unsaved" hidden><span class="sr-only">(unsaved changes)</span></span>
     </button>
     {% endfor %}
   </nav>
@@ -45,6 +62,7 @@
   <div role="tabpanel" id="panel-general" aria-labelledby="tab-general" tabindex="-1">
     <div class="stack stack-lg">
 
+      <div id="test-mode-region" data-refresh>
       <div class="card test-mode-card" data-on="{{ 'true' if test_mode_on else 'false' }}">
         <section class="spread">
           <div class="cluster" style="--gap:0.75rem; flex-wrap:nowrap; align-items:flex-start">
@@ -63,8 +81,9 @@
           </button>
         </section>
       </div>
+      </div>
 
-      <form method="post" action="{{ url_for('save_general') }}" class="stack stack-lg">
+      <form method="post" action="{{ url_for('save_general') }}" class="stack stack-lg" data-guard="General" data-in-place>
         {{ csrf() }}
         <div class="card">
           <header><h2>Power cut detection</h2>
@@ -112,7 +131,7 @@
           </section>
         </div>
 
-        <div class="form-actions"><button type="submit" class="btn">Save general settings</button></div>
+        <div class="form-actions"><button type="submit" class="btn">Save general settings</button>{{ unsaved() }}</div>
       </form>
 
       <div class="card">
@@ -134,7 +153,7 @@
   </div>
 
   {# ============================================================ MACHINES #}
-  <div role="tabpanel" id="panel-machines" aria-labelledby="tab-machines" tabindex="-1" hidden>
+  <div role="tabpanel" id="panel-machines" data-refresh aria-labelledby="tab-machines" tabindex="-1" hidden>
     <div class="stack">
       <div class="spread">
         <p class="muted">Choose what each machine does in a power cut and when the power comes back. Machines that shut down need the UPS script installed.</p>
@@ -196,7 +215,7 @@
   </div>
 
   {# ============================================================ SCHEDULES #}
-  <div role="tabpanel" id="panel-schedules" aria-labelledby="tab-schedules" tabindex="-1" hidden>
+  <div role="tabpanel" id="panel-schedules" data-refresh aria-labelledby="tab-schedules" tabindex="-1" hidden>
     <div class="stack">
       <div class="spread">
         <p class="muted">Turn test mode on and off at set times, to rehearse a power cut regularly.</p>
@@ -256,7 +275,7 @@
         </section>
       </div>
 
-    <form method="post" action="{{ url_for('save_notifications') }}" class="stack stack-lg">
+    <form method="post" action="{{ url_for('save_notifications') }}" class="stack stack-lg" data-guard="Notifications" data-in-place>
       {{ csrf() }}
 
       <div class="card">
@@ -306,17 +325,17 @@
 
       <div class="form-actions">
         <button type="submit" class="btn">Save email settings</button>
-        <button type="submit" class="btn" data-variant="outline" form="test-email-form"
-                title="Uses the saved settings, so save first">{{ ui.icon('send') }} Send a test email</button>
+        {{ test_button('test-email-form', 'send', 'Send a test email', 'Save and send a test', 'Sending…') }}
+        {{ unsaved() }}
       </div>
     </form>
-    <form method="post" action="{{ url_for('test_smtp') }}" id="test-email-form">{{ csrf() }}</form>
+    <form method="post" action="{{ url_for('test_smtp') }}" id="test-email-form" data-in-place>{{ csrf() }}</form>
     </div>
   </div>
 
   {# ============================================================ BATTERY #}
   <div role="tabpanel" id="panel-battery" aria-labelledby="tab-battery" tabindex="-1" hidden>
-    <form method="post" action="{{ url_for('save_battery') }}" class="stack stack-lg">
+    <form method="post" action="{{ url_for('save_battery') }}" class="stack stack-lg" data-guard="Battery" data-in-place>
       {{ csrf() }}
       <div class="card">
         <header><h2>Battery monitor</h2>
@@ -422,18 +441,18 @@
       <div class="form-actions">
         <button type="submit" class="btn">Save battery settings</button>
         {% if battery_on %}
-        <button type="submit" class="btn" data-variant="outline" form="test-battery-form"
-                title="Uses the saved settings, so save first">{{ ui.icon('activity') }} Test the connection</button>
+        {{ test_button('test-battery-form', 'activity', 'Test the connection', 'Save and test', 'Testing…') }}
         {% endif %}
+        {{ unsaved() }}
       </div>
     </form>
-    <form method="post" action="{{ url_for('test_battery_connection') }}" id="test-battery-form">{{ csrf() }}</form>
+    <form method="post" action="{{ url_for('test_battery_connection') }}" id="test-battery-form" data-in-place>{{ csrf() }}</form>
   </div>
 
   {# ============================================================ SECURITY #}
   <div role="tabpanel" id="panel-security" aria-labelledby="tab-security" tabindex="-1" hidden>
     <div class="stack stack-lg">
-      <form method="post" action="{{ url_for('change_password') }}" class="card">
+      <form method="post" action="{{ url_for('change_password') }}" class="card" data-in-place>
         {{ csrf() }}
         <header><h2>Change password</h2><p>Changing it signs out every other device.</p></header>
         <section class="form-grid">
@@ -454,7 +473,7 @@
         <footer><button type="submit" class="btn">Change password</button></footer>
       </form>
 
-      <form method="post" action="{{ url_for('save_trusted_proxies') }}" class="card">
+      <form method="post" action="{{ url_for('save_trusted_proxies') }}" class="card" data-guard="Security" data-in-place>
         {{ csrf() }}
         <header><h2>Reverse proxy</h2>
           <p>Only needed if you open this page through a proxy, like Nginx Proxy Manager or Pangolin.</p></header>
@@ -468,7 +487,7 @@
           <p class="small">This page reached the server from <span class="mono">{{ request.environ.get('ups.peer_addr') or request.remote_addr }}</span>{% if request.environ.get('ups.peer_addr') and request.remote_addr != request.environ.get('ups.peer_addr') %}, a trusted proxy, on behalf of <span class="mono">{{ request.remote_addr }}</span>{% endif %}.</p>
           <p class="small muted">Expose only this web page (port 80) through a proxy. Never expose port 5000: that's where your machines get their power-off instructions.</p>
         </section>
-        <footer><button type="submit" class="btn">Save proxy settings</button></footer>
+        <footer class="form-actions"><button type="submit" class="btn">Save proxy settings</button>{{ unsaved() }}</footer>
       </form>
 
       <div class="card">
@@ -489,7 +508,7 @@
 
 {# ============================================================ DIALOGS #}
 
-<dialog id="test-mode-dialog" class="dialog" aria-labelledby="test-mode-title">
+<dialog id="test-mode-dialog" data-refresh class="dialog" aria-labelledby="test-mode-title">
   <div>
     <header>
       <h2 id="test-mode-title">{{ 'Turn test mode off?' if test_mode_on else 'Turn test mode on?' }}</h2>
@@ -503,7 +522,7 @@
     </header>
     <footer>
       <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
-      <form method="post" action="{{ url_for('save_test_mode') }}">
+      <form method="post" action="{{ url_for('save_test_mode') }}" data-in-place>
         {{ csrf() }}<input type="hidden" name="state" value="{{ 'off' if test_mode_on else 'on' }}">
         <button type="submit" class="btn" {% if not test_mode_on %}data-variant="destructive"{% endif %}>
           {{ 'Turn test mode off' if test_mode_on else 'Turn test mode on' }}</button>
@@ -516,7 +535,7 @@
   <div>
     <header><h2 id="host-dialog-title">Add a machine</h2></header>
     <section class="scrollbar">
-      <form method="post" id="host-form" action="{{ url_for('add_wake_host') }}" class="stack" data-add="{{ url_for('add_wake_host') }}">
+      <form method="post" id="host-form" action="{{ url_for('add_wake_host') }}" class="stack" data-add="{{ url_for('add_wake_host') }}" data-in-place>
         {{ csrf() }}
         <div class="field">
           <label for="host-name">Name</label>
@@ -575,6 +594,7 @@
             <p>Only if this machine is on a different network. Leave empty to use the default.</p>
           </div>
         </details>
+        <div id="host-battery" data-refresh style="display:contents">
         {% if battery_on %}
         {# Tells the server these fields were shown; without it a save would clear them. #}
         <input type="hidden" name="battery_fields_present" value="1">
@@ -599,8 +619,10 @@
           </div>
         </fieldset>
         {% endif %}
+        </div>
       </form>
     </section>
+    {{ form_error() }}
     <footer>
       <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
       <button type="submit" class="btn" form="host-form" id="host-submit">Add machine</button>
@@ -612,7 +634,7 @@
   <div>
     <header><h2 id="schedule-dialog-title">Add a schedule</h2></header>
     <section class="scrollbar">
-      <form method="post" id="schedule-form" action="{{ url_for('add_schedule') }}" class="stack" data-add="{{ url_for('add_schedule') }}">
+      <form method="post" id="schedule-form" action="{{ url_for('add_schedule') }}" class="stack" data-add="{{ url_for('add_schedule') }}" data-in-place>
         {{ csrf() }}
         <div class="field">
           <label for="schedule-name">Name</label>
@@ -645,6 +667,7 @@
         <input type="hidden" name="enable" id="schedule-enable" value="">
       </form>
     </section>
+    {{ form_error() }}
     <footer>
       <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
       <button type="submit" class="btn" form="schedule-form" id="schedule-submit">Add schedule</button>
@@ -660,20 +683,41 @@
     </header>
     <footer>
       <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
-      <form method="post" id="delete-form">{{ csrf() }}
-        <button type="submit" class="btn" data-variant="destructive">{{ ui.icon('trash-2') }} Delete</button>
+      <form method="post" id="delete-form" data-in-place>{{ csrf() }}
+        <button type="submit" class="btn" data-variant="destructive" data-busy="Deleting…">{{ ui.icon('trash-2') }} Delete</button>
       </form>
+    </footer>
+  </div>
+</dialog>
+
+{# Shown by settings-forms.js when the page is left with unsaved edits. #}
+<dialog id="unsaved-dialog" class="dialog" aria-labelledby="unsaved-title" aria-describedby="unsaved-text">
+  <div>
+    <header>
+      <h2 id="unsaved-title">Save your changes?</h2>
+      <p id="unsaved-text"></p>
+    </header>
+    <footer>
+      <button type="button" class="btn" data-variant="ghost" id="unsaved-keep">Keep editing</button>
+      <button type="button" class="btn" data-variant="outline" id="unsaved-discard">Leave without saving</button>
+      <button type="button" class="btn" id="unsaved-save">Save and leave</button>
     </footer>
   </div>
 </dialog>
 {% endblock %}
 
 {% block extra_scripts %}
+{# What the script below needs to know; redrawn after a save, like the lists. #}
+<script type="application/json" id="settings-data" data-refresh>
+{{ {'hosts': wake_hosts, 'schedules': schedules, 'machineNotes': machine_notes, 'noWakePrefixes': no_wake_prefixes,
+    'wolReports': wol_reports, 'sentinelIps': sentinel_ips, 'broadcast': c.get('DEFAULT_BROADCAST_IP', '')} | tojson }}
+</script>
 <script>
 (function () {
   'use strict';
-  var hosts = {{ wake_hosts | tojson }};
-  var schedules = {{ schedules | tojson }};
+  var data;
+  function readData() { data = JSON.parse(document.getElementById('settings-data').textContent); }
+  readData();
 
   /* ---- tabs follow the address (#machines), so a save returns to its tab ---- */
   var tabsEl = document.getElementById('settings');
@@ -702,11 +746,25 @@
   fromHash();
 
   /* ---- battery settings only show while the monitor is switched on ---- */
-  var batteryToggle = document.getElementById('battery_enabled');
-  var batterySettings = document.getElementById('battery-settings');
-  function syncBattery() { batterySettings.hidden = !batteryToggle.checked; }
-  batteryToggle.addEventListener('change', syncBattery);
+  function syncBattery() {
+    document.getElementById('battery-settings').hidden = !document.getElementById('battery_enabled').checked;
+  }
+  document.addEventListener('change', function (e) { if (e.target.id === 'battery_enabled') syncBattery(); });
   syncBattery();
+
+  /* settings-forms.js saved something and redrew what it changed. */
+  document.addEventListener('settings:refreshed', function () { readData(); syncBattery(); });
+
+  /* A pop-up opens with its first field ready to type in. On a phone that would
+     cover it with the keyboard, so there it starts on its title instead. */
+  function openForm(dialog) {
+    var title = dialog.querySelector('h2');
+    var phone = matchMedia('(width < 40rem)').matches;
+    title.toggleAttribute('autofocus', phone);
+    if (phone) title.tabIndex = -1; else title.removeAttribute('tabindex');
+    dialog.querySelector('input:not([type="hidden"])').toggleAttribute('autofocus', !phone);
+    dialog.showModal();
+  }
 
   /* ---- machine dialog ---- */
   var hostDialog = document.getElementById('host-dialog');
@@ -722,10 +780,6 @@
     wake: 'Sends it a wake-up signal over the network.',
     leave: 'It starts by itself, or you start it.'
   };
-  var machineNotes = {{ machine_notes | tojson }};
-  var noWakePrefixes = {{ no_wake_prefixes | tojson }};
-  var wolReports = {{ wol_reports | tojson }};
-  var sentinelIps = {{ sentinel_ips | tojson }};
   var wolWarnings = {
     unsupported: "Its UPS script reports that this machine's network card doesn't support Wake-on-LAN.",
     unsure: "This MAC address belongs to a Raspberry Pi. Raspberry Pi boards don't usually support Wake-on-LAN.",
@@ -733,9 +787,9 @@
   };
   /* Same order as machine_roles.wol_state. */
   function wolState(ip, mac) {
-    var report = wolReports[ip];
+    var report = data.wolReports[ip];
     if (report === 'unsupported') return 'unsupported';
-    if (noWakePrefixes.indexOf(macPrefix(mac)) !== -1) return 'unsure';
+    if (data.noWakePrefixes.indexOf(macPrefix(mac)) !== -1) return 'unsure';
     if (report === 'off') return 'off';
     return null;
   }
@@ -772,7 +826,7 @@
     var after = document.getElementById('host-start-after').checked;
     document.getElementById('host-delay').disabled = !off;
     document.getElementById('host-test').disabled = !off;
-    var note = (hostSection && machineNotes[hostSection]) || {};
+    var note = (hostSection && data.machineNotes[hostSection]) || {};
     document.getElementById('host-old-script').hidden = off || !note.script_too_old;
     syncDelay(off && after, note);
     var ip = document.getElementById('host-ip').value.trim();
@@ -780,7 +834,7 @@
     var noWake = document.getElementById('host-no-wake');
     noWake.hidden = !wake || !wol;
     noWake.querySelector('span').textContent = wol ? wolWarnings[wol] : '';
-    document.getElementById('host-sentinel').hidden = sentinelIps.indexOf(ip) === -1;
+    document.getElementById('host-sentinel').hidden = data.sentinelIps.indexOf(ip) === -1;
   }
   [powerCut, whenBack, delayUnit].forEach(function (el) { el.addEventListener('change', syncHostChoices); });
   ['host-start-now', 'host-start-after', 'host-delay'].forEach(function (id) {
@@ -798,7 +852,7 @@
     CRITICAL_VOLTAGE: 'host-critical-voltage', MIN_RUNTIME_MINUTES: 'host-min-runtime' };
 
   function openHost(section) {
-    var h = section ? hosts[section] || {} : {};
+    var h = section ? data.hosts[section] || {} : {};
     hostForm.reset();
     hostForm.action = section ? '/edit_wake_host/' + encodeURIComponent(section) : hostForm.dataset.add;
     Object.keys(hostFields).forEach(function (key) {
@@ -823,9 +877,10 @@
     if (source) uiChoice(source, h.POWER_SOURCE || 'sentinel');
     document.getElementById('host-dialog-title').textContent = section ? 'Edit ' + (h.NAME || 'machine') : 'Add a machine';
     document.getElementById('host-submit').textContent = section ? 'Save changes' : 'Add machine';
+    document.getElementById('host-broadcast').placeholder = data.broadcast;
     hostForm.querySelector('details.advanced').open = !!h.BROADCAST_IP;
     syncHostChoices();
-    hostDialog.showModal();
+    openForm(hostDialog);
     hostDialog.querySelector('section').scrollTop = 0;
   }
 
@@ -852,7 +907,7 @@
   typeSelect.addEventListener('change', syncType);
 
   function openSchedule(section, reenable) {
-    var s = section ? schedules[section] || {} : {};
+    var s = section ? data.schedules[section] || {} : {};
     scheduleForm.reset();
     scheduleForm.action = section ? '/edit_schedule/' + encodeURIComponent(section) : scheduleForm.dataset.add;
     document.getElementById('schedule-name').value = s.NAME || '';
@@ -871,16 +926,15 @@
     document.getElementById('schedule-submit').textContent =
       reenable ? 'Save and turn on' : (section ? 'Save changes' : 'Add schedule');
     syncType();
-    scheduleDialog.showModal();
+    openForm(scheduleDialog);
     if (reenable) document.getElementById('schedule-date').focus();
   }
 
   /* ---- switches that save the moment they're flipped ---- */
-  var csrfToken = document.querySelector('meta[name="csrf-token"]').content;
   function post(url, data) {
     return fetch(url, {
       method: 'POST', body: new URLSearchParams(data),
-      headers: { 'X-CSRF-Token': csrfToken, 'X-Requested-With': 'fetch' }
+      headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content, 'X-Requested-With': 'fetch' }
     }).then(function (r) {
       if (r.status === 401) { location.reload(); throw new Error('signed out'); }
       return r.json();
@@ -962,4 +1016,5 @@
   });
 })();
 </script>
+<script src="{{ url_for('static', filename='js/settings-forms.js') }}"></script>
 {% endblock %}

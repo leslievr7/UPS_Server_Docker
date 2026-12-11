@@ -128,7 +128,9 @@ code, kbd, .mono { font-family: var(--font-mono); font-size: 0.8125rem; }
 .toaster .toast[data-category="warning"] .toast-content { border-color: color-mix(in oklab, var(--warning) 45%, var(--border)); }
 .toaster .toast[data-category="error"] .toast-content { border-color: color-mix(in oklab, var(--destructive) 45%, var(--border)); }
 .toast-close {
-  display: grid; place-items: center; flex-shrink: 0; width: 1.5rem; height: 1.5rem; margin: -0.125rem 0 0 auto;
+  display: grid; place-items: center; flex-shrink: 0; width: var(--size); height: var(--size);
+  /* Centred on the first line of text, without making that line taller. */
+  --size: 1.5rem; margin: calc((1.18rem - var(--size)) / 2) 0 calc((1.18rem - var(--size)) / 2) auto;
   border: 0; border-radius: calc(var(--radius) - 4px); background: transparent; color: var(--muted-foreground); cursor: pointer;
 }
 .toast-close:hover { background: var(--muted); color: var(--foreground); }
@@ -461,6 +463,8 @@ label.pick-row:has(input:checked) { background: color-mix(in oklab, var(--primar
 
 .form-grid { display: grid; gap: 1rem 1.25rem; grid-template-columns: 1fr; }
 @media (min-width: 640px) { .form-grid { grid-template-columns: 1fr 1fr; } .form-grid .span-2 { grid-column: span 2; } }
+/* A long choice in a dropdown is cut short with "…" instead of widening the page. */
+.form-grid > * { min-width: 0; }
 .field > p { color: var(--muted-foreground); font-size: 0.8125rem; }
 
 /* A number with its unit beside it: [ 5 ] min */
@@ -468,7 +472,39 @@ label.pick-row:has(input:checked) { background: color-mix(in oklab, var(--primar
 .input-unit .input { max-width: 8rem; }
 .input-unit > span { color: var(--muted-foreground); font-size: 0.8125rem; }
 
-.form-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+
+/* Unsaved edits (settings-forms.js): a dot on the tab, a note beside Save, and
+   the long forms' Save row stays in view at the bottom of the window. */
+.tab-unsaved { position: relative; width: 0.4375rem; height: 0.4375rem; border-radius: 999px; background: var(--warning); flex-shrink: 0; }
+.unsaved-note { color: var(--muted-foreground); font-size: 0.8125rem; margin-left: auto; }
+/* The spacing is the same with and without edits, so the buttons never move. */
+form[data-guard] > .form-actions:not(footer) {
+  position: relative; margin-block: -0.75rem; padding: 0.75rem 0.5rem; border-top: 1px solid transparent;
+}
+form[data-dirty] > .form-actions:not(footer) {
+  position: sticky; bottom: 0; z-index: 10; background: var(--background); border-top-color: var(--border);
+}
+form[data-guard] button[type="submit"][aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+/* Its tap area is taller than Save on a phone; don't let it stretch the row. */
+[data-undo] { margin-block: -0.5rem; }
+/* On a phone the row spans the screen. While it's stuck to the bottom it's one
+   line you can swipe sideways: Save, Undo, then the test button. At the end of
+   the form (data-end) the test button hangs below instead, in room that's always
+   kept for it, so nothing moves. */
+@media (max-width: 640px) {
+  form[data-guard] > .form-actions:not(footer) { margin-inline: -1rem; padding-inline: 1.5rem; }
+  form[data-guard] > .form-actions:not(footer) > .unsaved-note { display: none; }
+  form[data-guard] > .form-actions > [form] { position: absolute; top: 100%; left: 1.5rem; order: 1; }
+  form[data-guard]:has(> .form-actions > [form]) { padding-bottom: 3.375rem; }
+  form[data-dirty]:not([data-end]) > .form-actions:not(footer) {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  }
+  form[data-dirty]:not([data-end]) > .form-actions:not(footer)::-webkit-scrollbar { display: none; }
+  form[data-dirty]:not([data-end]) > .form-actions:not(footer) > * { flex-shrink: 0; }
+  form[data-dirty]:not([data-end]) > .form-actions:not(footer) > [form] { position: static; }
+  form[data-dirty] > .form-actions > [data-tooltip]::before { display: none; }
+}
 .setting-switch { gap: 1rem; align-items: center; justify-content: space-between; }
 .setting-switch h3 { font-size: 0.875rem; font-weight: 500; }
 .switch-list { display: flex; flex-direction: column; }
@@ -500,6 +536,10 @@ legend { font-weight: 500; font-size: 0.875rem; margin-bottom: 0.5rem; padding: 
 /* A one-line warning under a setting. */
 .field > p.field-warning { display: flex; gap: 0.5rem; align-items: flex-start; color: var(--warning); }
 .field-warning .icon { flex-shrink: 0; margin-top: 0.125rem; }
+/* Why a pop-up's form wasn't saved. */
+.form-error:not([hidden]) { display: flex; gap: 0.5rem; align-items: flex-start; color: var(--destructive); font-size: 0.875rem; }
+/* A form being saved, and the button that's saving it. */
+[data-in-place][inert] { opacity: 0.6; }
 
 details.advanced > summary { cursor: pointer; color: var(--muted-foreground); font-size: 0.8125rem; font-weight: 500; }
 details.advanced[open] > summary { margin-bottom: 0.75rem; }
@@ -526,6 +566,30 @@ details.advanced[open] > summary { margin-bottom: 0.75rem; }
 /* A scrolling area clips whatever pokes out of it. Give dropdown lists, focus
    rings and shadows a little room inside it, without moving the content. */
 .form-dialog > div > section { padding: 0.25rem 0.5rem; margin: -0.25rem -0.5rem; }
+/* A closed dropdown list still counts as content, so a list near the end gave
+   the pop-up a scrollbar with nothing to scroll to. */
+.form-dialog [data-popover][aria-hidden="true"] { position: fixed; transition: none; }
+
+/* On a phone every pop-up is a sheet that slides up from the bottom: the full
+   width of the screen, with its buttons within reach of a thumb. (Basecoat
+   switches to its phone layout at the same 40rem.) */
+@media (width < 40rem) {
+  dialog.dialog { opacity: 1; transition: display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
+  dialog.dialog > div {
+    inset: auto 0 0; width: auto; max-width: none; max-height: calc(100dvh - 2.5rem);
+    padding: 1.5rem 1.25rem max(1.25rem, env(safe-area-inset-bottom)); gap: 1.25rem;
+    border-radius: 1.25rem 1.25rem 0 0; scale: none;
+    translate: 0 100%; transition: translate 0.2s ease-in;
+  }
+  dialog.dialog[open] > div { translate: none; transition: translate 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+  @starting-style { dialog.dialog[open] > div { translate: 0 100%; } }
+  .form-dialog > div > section { max-height: none; min-height: 0; overscroll-behavior: contain; }
+  .dialog > div > footer form { display: contents; }  /* so its button is as wide as Cancel */
+  .dialog h2:focus { outline: none; }
+}
+@media (width < 40rem) and (prefers-reduced-motion: reduce) {
+  dialog.dialog > div, dialog.dialog[open] > div { transition: none; }
+}
 
 /* The theme's muted colour is almost white, so the tab bar and the selected tab
    were nearly the same shade. A slightly darker bar and a bordered selected tab
@@ -543,13 +607,48 @@ details.advanced[open] > summary { margin-bottom: 0.75rem; }
 /* ---------- phones: everything a little larger ---------- */
 
 /* Sizes are in rem, so one step on the root scales text, spacing and controls
-   together (16px -> 17px, about 6%). Icon-only buttons also grow to a
-   comfortable touch size. */
+   together (16px -> 17px, about 6%). Everything you tap also grows to about
+   44px, a comfortable size for a thumb. */
 @media (max-width: 640px) {
-  html { font-size: 106.25%; }
+  html { font-size: 106.25%; --tap: 2.625rem; }
+  .btn { font-size: 0.9375rem; }
+  .btn:not([data-size]) { height: var(--tap); padding-inline: 0.875rem; }
+  .btn[data-size="sm"] { height: 2.5rem; padding-inline: 0.75rem; }
   .btn[data-size="icon"] { width: 2.75rem; height: 2.75rem; }
-  .info-tip > button { width: 2.25rem; height: 2.25rem; }
-  .toast-close { width: 2.25rem; height: 2.25rem; }
+  .input:not([type="checkbox"], [type="radio"]) { height: var(--tap); padding-inline: 0.75rem; }
+  .select:not(select) [role="option"] { min-height: 2.5rem; }
+  .tabs > [role="tablist"] { height: auto; }
+  .tabs > [role="tablist"] > [role="tab"] { min-height: 2.375rem; padding-inline: 0.625rem; }
+  .brand, .app-footer a { min-height: var(--tap); }
+  .app-nav a { position: relative; min-width: 3rem; min-height: 2.25rem; justify-content: center; }
+  .history-filter button[data-filter] { box-sizing: border-box; min-height: 2.375rem; }
+  .app-nav a::after { content: ""; position: absolute; inset: -0.25rem 0; }  /* tap area */
+  .app-footer a { display: inline-flex; align-items: center; margin-block: -0.75rem; }
+  .advanced > summary, .pick-unsuitable > summary { padding-block: 0.75rem; margin-block: -0.75rem; }
+  .info-tip > button { width: 2.5rem; height: 2.5rem; margin-block: -0.25rem; }
+  .toast-close { --size: 2.5rem; }
+}
+
+/* ---------- switches ---------- */
+
+/* The knob is the page's colour, so a soft shadow keeps its edge visible. */
+input[role="switch"]::before { box-shadow: 0 1px 2px rgb(0 0 0 / 0.22), 0 0 1px rgb(0 0 0 / 0.2); }
+
+/* Larger on phones. Basecoat sizes the track in px but the knob in rem, so with
+   the larger root size above the knob poked out of its track. */
+@media (max-width: 640px) {
+  input.input[role="switch"] { position: relative; width: 2.25rem; height: 1.3125rem; }
+  input.input[role="switch"]::before { width: calc(1.3125rem - 4px); height: calc(1.3125rem - 4px); margin-left: 1px; }
+  input.input[role="switch"]:checked::before { translate: 0.9375rem 0; }
+  input.input[role="switch"]::after { content: ""; position: absolute; inset: -0.75rem -0.5rem; }  /* tap area */
+}
+
+/* The narrowest phones: keep the header's buttons on one line. */
+@media (max-width: 360px) {
+  .app-header .container { gap: 0.5rem; }
+  .app-nav, .header-actions { gap: 0; }
+  .app-nav a { min-width: 2.625rem; padding-inline: 0.5rem; }
+  .header-actions .btn[data-size="icon"] { width: 2.5rem; }
 }
 /* Narrow phones: list rows drop their decorative icon so names don't wrap word by word. */
 @media (max-width: 480px) {
