@@ -35,6 +35,18 @@
   </div>
 </dialog>
 
+<dialog id="machine-dialog" class="dialog" aria-labelledby="machine-dialog-title">
+  <div>
+    <header><h2 id="machine-dialog-title">Machine</h2></header>
+    <section id="machine-dialog-body"></section>
+    <footer>
+      <a class="btn delete-link" data-variant="ghost" id="machine-delete" href="#">{{ ui.icon('trash-2') }} Delete</a>
+      <button type="button" class="btn" data-variant="outline" autofocus onclick="this.closest('dialog').close()">Close</button>
+      <a class="btn" id="machine-edit" href="#">{{ ui.icon('pencil') }} Edit</a>
+    </footer>
+  </div>
+</dialog>
+
 {% endblock %}
 
 {% block extra_scripts %}
@@ -105,6 +117,7 @@
           }
         }
         tick();
+        fillDetails();
       })
       .catch(function () {
         failures += 1;
@@ -146,6 +159,35 @@
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') { closeTips(); if (document.activeElement) document.activeElement.blur(); }
   });
+
+  /* ---- a machine's details: tap anywhere on its card, or its "i" button ---- */
+  var details = document.getElementById('machine-dialog');
+  var detailsFor = null;
+  function fillDetails() {
+    if (!detailsFor || !details.open) return;
+    var t = live.querySelector('template[data-details-for="' + CSS.escape(detailsFor) + '"]');
+    if (!t) { details.close(); return; }  // it was deleted meanwhile
+    document.getElementById('machine-dialog-title').textContent = t.dataset.name;
+    document.getElementById('machine-dialog-body').replaceChildren(t.content.cloneNode(true));
+  }
+  function openDetails(section) {
+    detailsFor = section;
+    var key = encodeURIComponent(section);
+    document.getElementById('machine-edit').href = '{{ url_for("config") }}?edit=' + key + '#machines';
+    document.getElementById('machine-delete').href = '{{ url_for("config") }}?delete=' + key + '#machines';
+    details.showModal();
+    fillDetails();
+  }
+  live.addEventListener('click', function (event) {
+    var card = event.target.closest('.machine[data-section]');
+    if (!card) return;
+    var more = event.target.closest('[data-details]');
+    /* Wake and other controls on the card keep their own job. */
+    if (!more && event.target.closest('button, a, input, .info-tip')) return;
+    openDetails(card.dataset.section);
+  });
+  details.addEventListener('click', function (e) { if (e.target === details) details.close(); });
+  details.addEventListener('close', function () { detailsFor = null; });
 
   live.addEventListener('click', function (event) {
     var button = event.target.closest('[data-wake]');

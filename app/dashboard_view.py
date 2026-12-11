@@ -171,6 +171,38 @@ def machine_status(kind, reachable, record, age, stale_seconds, power_cut, old_s
     return result('offline', 'Offline', 'danger', 'circle-x', 'It does not answer pings.')
 
 
+WOL_ALERTS = {
+    'off': ('warning', "Wake-on-LAN is turned off on its network card, so it won't be woken."),
+    'unsupported': ('muted', "Its network card doesn't support Wake-on-LAN, so it can't be woken."),
+    'unsure': ('muted', "Raspberry Pi boards don't usually support Wake-on-LAN."),
+}
+
+
+def machine_card_text(kind, delay_seconds, has_mac, auto_wol, wol):
+    """The card's one-line summary, the problems worth a line of their own,
+    and the wake-up wording for the details pop-up."""
+    if kind == 'client':
+        doing = 'Shuts down ' + ('immediately' if not delay_seconds
+                                 else 'after ' + machine_roles.delay_text(delay_seconds))
+    else:
+        doing = 'Keeps running'
+    alerts = []
+    if not has_mac:
+        waking, wake_detail = "Isn't woken", 'Not woken (no MAC address)'
+    elif not auto_wol:
+        waking, wake_detail = "Isn't woken", 'Not woken automatically'
+    else:
+        waking, wake_detail = 'Wakes automatically', 'Woken with Wake-on-LAN'
+        if wol == 'off':
+            waking, wake_detail = "Can't be woken", 'Set to wake, but Wake-on-LAN is off'
+        elif wol == 'unsupported':
+            waking, wake_detail = "Can't be woken", "Set to wake, but its network card can't"
+        if wol in WOL_ALERTS:
+            tone, text = WOL_ALERTS[wol]
+            alerts.append({'tone': tone, 'text': text})
+    return {'summary': f'{doing} · {waking}', 'alerts': alerts, 'wake_detail': wake_detail}
+
+
 VERDICT_WORDS = {'OL': 'Keep running', 'OB': 'Keep running on battery', 'OB LB': 'Shut down'}
 
 
@@ -238,8 +270,28 @@ def build_machines(wake_hosts, client_statuses, reach_hosts, power_state, stale_
                 'disagreement': bool(raw.get('disagreement')),
             }
 
+        wol = machine_roles.wol_state(params.get('MAC'), record, machine_roles.no_wake_prefixes())
+        has_mac = bool(params.get('MAC'))
+        ignores_test_mode = is_true(params.get('IGNORE_SIMULATION'))
+        delay_text = None if delay is None else ('Immediately' if delay == 0
+                                                 else 'After ' + machine_roles.delay_text(delay))
+        card = machine_card_text(kind, delay, has_mac, auto_wol, wol)
+        version = (record or {}).get('client_version')
+        details = [('Address', ip)]
+        if kind == 'client' or machine_roles.has_reported(record):
+            details.append(('UPS script', agent_text + (f' · {version}' if version else '')))
+        if kind == 'client':
+            details.append(('Starts shutting down', delay_text))
+            details.append(('Test mode', 'Ignored' if ignores_test_mode else 'Takes part'))
+        else:
+            details.append(('In a power cut', 'Keeps running'))
+        details.append(('After a power cut', card['wake_detail']))
+
         machines.append({
             'section': section,
+            'summary': card['summary'],
+            'alerts': card['alerts'],
+            'details': details,
             'name': params.get('NAME') or section,
             'ip': ip,
             'kind': kind,
@@ -250,14 +302,13 @@ def build_machines(wake_hosts, client_statuses, reach_hosts, power_state, stale_
             'countdown': countdown,
             'agent_seen': agent_seen,
             'agent_text': agent_text,
-            'delay_text': None if delay is None else ('Immediately' if delay == 0
-                                                      else 'After ' + machine_roles.delay_text(delay)),
+            'delay_text': delay_text,
             'auto_wol': auto_wol,
-            'wol': machine_roles.wol_state(params.get('MAC'), record, machine_roles.no_wake_prefixes()),
-            'ignores_test_mode': is_true(params.get('IGNORE_SIMULATION')),
+            'wol': wol,
+            'ignores_test_mode': ignores_test_mode,
             # Waking a machine during a power cut would only drain the UPS.
-            'can_wake': bool(params.get('MAC')) and not reachable and not power_cut,
-            'has_mac': bool(params.get('MAC')),
+            'can_wake': has_mac and not reachable and not power_cut,
+            'has_mac': has_mac,
             'verdict': verdict,
             # Problems a person should look at - not the shutdowns a power cut
             # is supposed to cause.

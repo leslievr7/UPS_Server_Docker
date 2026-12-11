@@ -1071,6 +1071,17 @@
     }
   });
 
+  /* The dashboard's Edit and Delete land here with ?edit= or ?delete=. */
+  (function () {
+    var asked = new URLSearchParams(location.search);
+    var section = asked.get('edit') || asked.get('delete');
+    if (!section || !data.hosts[section]) return;
+    history.replaceState(null, '', location.pathname + '#machines');
+    if (asked.get('edit')) { openHost(section); return; }
+    var button = document.querySelector('[data-host-edit="' + CSS.escape(section) + '"] ~ [data-delete]');
+    if (button) button.click();
+  })();
+
   /* Clicking the dimmed background closes a dialog. */
   document.querySelectorAll('dialog.dialog').forEach(function (d) {
     d.addEventListener('click', function (e) { if (e.target === d) closeOrAsk(d); });

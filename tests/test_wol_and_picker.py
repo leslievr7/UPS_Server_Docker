@@ -88,8 +88,11 @@ def test_dashboard_shows_wake_on_lan_notes(env, tmp_path, monkeypatch):
     with_statuses(tmp_path, monkeypatch, {'192.0.2.10': {'status': 'online', 'client_version': '4.5.0',
                                                          'wol': 'off', 'timestamp': '2026-01-01T00:00:00Z'}})
     html = signed_in(env).get('/').get_data(as_text=True)
-    assert '<span class="wol-note" data-tone="warning">WoL is off</span>' in html
-    assert '<span class="wol-note" data-tone="faint">WoL support unsure</span>' in html
+    # A problem gets its own line on the card; the summary doesn't contradict it.
+    assert 'data-tone="warning">' in html
+    assert "Wake-on-LAN is turned off on its network card, so it won&#39;t be woken." in html
+    assert "Can&#39;t be woken" in html
+    assert "Raspberry Pi boards don&#39;t usually support Wake-on-LAN." in html
     assert 'the server wakes the ones set to wake up, if they support WoL' in html
 
 

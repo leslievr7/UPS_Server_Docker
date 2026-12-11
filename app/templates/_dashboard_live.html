@@ -11,10 +11,12 @@
     <span class="machine-icon">{{ ui.icon(m.icon) }}</span>
     <div class="machine-title">
       <h3>{{ m.name }}</h3>
-      <span class="mono">{{ m.ip }}</span>
     </div>
     <span class="badge" data-variant="{{ m.status.tone }}">{{ ui.icon(m.status.icon, cls='icon-spin' if m.status.icon == 'loader-circle' else '') }}{{ m.status.label }}</span>
+    <button type="button" class="btn machine-more" data-variant="ghost" data-size="icon"
+            data-details="{{ m.section }}" aria-haspopup="dialog" aria-label="Details for {{ m.name }}">{{ ui.icon('info') }}</button>
   </div>
+  {% if not m.countdown %}<p class="machine-summary small muted">{{ m.summary }}</p>{% endif %}
 
   {% if m.countdown %}
   <div class="stack stack-sm">
@@ -28,35 +30,29 @@
   {% endif %}
 
   {% if m.status.note %}<p class="small muted">{{ m.status.note }}</p>{% endif %}
+  {% for a in m.alerts %}<p class="machine-alert small" data-tone="{{ a.tone }}">{{ ui.icon('triangle-alert' if a.tone == 'warning' else 'info') }}<span>{{ a.text }}</span></p>{% endfor %}
 
-  <dl class="machine-meta">
-    {% if m.kind == 'client' %}
-      <dt>UPS script</dt>
-      <dd>{{ m.agent_text }}</dd>
-      <dt>Starts shutting down</dt><dd>{{ m.delay_text }}</dd>
-      {% if m.ignores_test_mode %}<dt>Test mode</dt><dd>Ignored</dd>{% endif %}
-    {% else %}
-      <dt>In a power cut</dt><dd>Keeps running</dd>
-      {% if m.runs_script %}<dt>UPS script</dt><dd>{{ m.agent_text }}</dd>{% endif %}
-    {% endif %}
-    {% if m.verdict %}
-      <dt>Battery rule says</dt><dd>{{ m.verdict.decision }}{% if m.verdict.observe %} <span class="muted">(observing)</span>{% endif %}</dd>
-    {% endif %}
-  </dl>
-  {% if m.verdict %}<p class="xsmall muted">Because: {{ m.verdict.reason }}</p>{% endif %}
-
+  {% if m.has_mac and not m.reachable %}
   <div class="machine-foot">
-    <span class="muted small">
-      {% if not m.has_mac %}No MAC address{% elif not m.auto_wol %}Auto-wake off{% elif m.wol == 'unsupported' %}<span class="wol-note" data-tone="faint">WoL not supported</span>{% elif m.wol == 'unsure' %}<span class="wol-note" data-tone="faint">WoL support unsure</span>{% elif m.wol == 'off' %}<span class="wol-note" data-tone="warning">WoL is off</span>{% else %}Wakes automatically{% endif %}
-    </span>
-    {% if m.has_mac %}
-    <button type="button" class="btn right" data-variant="outline" data-size="sm"
+    <button type="button" class="btn" data-variant="outline" data-size="sm"
             data-wake="{{ m.section }}" data-name="{{ m.name }}"
-            {% if not m.can_wake %}disabled title="{{ "It's already on" if m.reachable else 'Wait until the power is back' }}"{% endif %}>
+            {% if not m.can_wake %}disabled title="Wait until the power is back"{% endif %}>
       {{ ui.icon('power') }} Wake
     </button>
-    {% endif %}
   </div>
+  {% endif %}
+
+  {# Copied into the details pop-up by dashboard.html. #}
+  <template data-details-for="{{ m.section }}" data-name="{{ m.name }}">
+    <p class="machine-sheet-status"><span class="badge" data-variant="{{ m.status.tone }}">{{ ui.icon(m.status.icon) }}{{ m.status.label }}</span></p>
+    <dl class="machine-meta">
+      {% for label, value in m.details %}<dt>{{ label }}</dt><dd{% if label == 'Address' %} class="mono"{% endif %}>{{ value }}</dd>{% endfor %}
+      {% if m.verdict %}
+        <dt>Battery rule says</dt><dd>{{ m.verdict.decision }}{% if m.verdict.observe %} <span class="muted">(observing)</span>{% endif %}</dd>
+      {% endif %}
+    </dl>
+    {% if m.verdict %}<p class="xsmall muted">Because: {{ m.verdict.reason }}</p>{% endif %}
+  </template>
 </article>
 {% endmacro %}
 
