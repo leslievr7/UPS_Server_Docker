@@ -222,7 +222,7 @@
     var accepted = !messages.some(function (m) { return m.kind === 'error'; });
     if (accepted) {
       var pop = form.closest('dialog[open]');
-      if (pop) pop.close();
+      if (pop) pop.close('saved');
       refresh(form, page);
     }
     showMessages(form, messages);

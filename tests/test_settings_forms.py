@@ -57,6 +57,15 @@ def test_a_test_button_says_when_it_will_save_first(page):
     assert '<span data-unsaved hidden>Save and send a test</span>' in button
 
 
+def test_pop_ups_ask_before_throwing_edits_away(page):
+    assert 'id="discard-dialog"' in page
+    assert 'id="discard-keep"' in page and 'id="discard-yes"' in page
+    # Cancel says it's on purpose, so only Escape or a tap outside asks.
+    assert "close('cancel')" in page and ".close()\"" not in page
+    script = open(os.path.join(APP, 'static', 'js', 'settings-forms.js')).read()
+    assert "pop.close('saved')" in script
+
+
 def test_switches_that_save_themselves_are_not_guarded(page):
     for html in guarded_forms(page).values():
         assert 'data-autosave' not in html

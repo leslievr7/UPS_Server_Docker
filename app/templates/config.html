@@ -521,7 +521,7 @@
       {% endif %}
     </header>
     <footer>
-      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
       <form method="post" action="{{ url_for('save_test_mode') }}" data-in-place>
         {{ csrf() }}<input type="hidden" name="state" value="{{ 'off' if test_mode_on else 'on' }}">
         <button type="submit" class="btn" {% if not test_mode_on %}data-variant="destructive"{% endif %}>
@@ -624,7 +624,7 @@
     </section>
     {{ form_error() }}
     <footer>
-      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
       <button type="submit" class="btn" form="host-form" id="host-submit">Add machine</button>
     </footer>
   </div>
@@ -669,7 +669,7 @@
     </section>
     {{ form_error() }}
     <footer>
-      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
       <button type="submit" class="btn" form="schedule-form" id="schedule-submit">Add schedule</button>
     </footer>
   </div>
@@ -682,10 +682,24 @@
       <p id="delete-text">This can't be undone.</p>
     </header>
     <footer>
-      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
       <form method="post" id="delete-form" data-in-place>{{ csrf() }}
         <button type="submit" class="btn" data-variant="destructive" data-busy="Deleting…">{{ ui.icon('trash-2') }} Delete</button>
       </form>
+    </footer>
+  </div>
+</dialog>
+
+{# Shown when a machine or schedule pop-up with edits is closed by Escape or a tap outside it. #}
+<dialog id="discard-dialog" class="dialog" aria-labelledby="discard-title" aria-describedby="discard-text">
+  <div>
+    <header>
+      <h2 id="discard-title">Discard your changes?</h2>
+      <p id="discard-text">What you've typed in this pop-up hasn't been saved.</p>
+    </header>
+    <footer>
+      <button type="button" class="btn" data-variant="outline" id="discard-keep">Keep editing</button>
+      <button type="button" class="btn" data-variant="destructive" id="discard-yes">Discard</button>
     </footer>
   </div>
 </dialog>
@@ -763,8 +777,55 @@
     title.toggleAttribute('autofocus', phone);
     if (phone) title.tabIndex = -1; else title.removeAttribute('tabindex');
     dialog.querySelector('input:not([type="hidden"])').toggleAttribute('autofocus', !phone);
+    dialog.returnValue = '';
     dialog.showModal();
+    dialog.dataset.snapshot = snapshot(dialog);
   }
+
+  /* ---- a pop-up with edits asks before Escape or a tap outside throws them away ---- */
+  function snapshot(dialog) {
+    return JSON.stringify(Array.from(new FormData(dialog.querySelector('form'))));
+  }
+  function edited(dialog) {
+    return dialog.classList.contains('form-dialog') && dialog.dataset.snapshot !== undefined &&
+      snapshot(dialog) !== dialog.dataset.snapshot;
+  }
+  var discardDialog = document.getElementById('discard-dialog');
+  var askingFor = null;
+  function closeOrAsk(dialog) {
+    if (!edited(dialog)) { dialog.close('cancel'); return; }
+    askingFor = dialog;
+    discardDialog.showModal();
+  }
+  document.getElementById('discard-keep').addEventListener('click', function () { discardDialog.close(); });
+  document.getElementById('discard-yes').addEventListener('click', function () {
+    var dialog = askingFor;
+    discardDialog.close();
+    if (dialog) dialog.close('discard');
+  });
+  discardDialog.addEventListener('close', function () {
+    var dialog = askingFor;
+    askingFor = null;
+    if (dialog && dialog.open) {
+      var field = dialog.querySelector('input:not([type="hidden"])');
+      if (field) field.focus({ preventScroll: true });
+    }
+  });
+  document.querySelectorAll('dialog.form-dialog').forEach(function (d) {
+    d.addEventListener('cancel', function (e) {
+      if (!edited(d)) return;
+      e.preventDefault();
+      closeOrAsk(d);
+    });
+    /* Browsers may skip the cancel step on a second Escape in a row: open it again and ask. */
+    d.addEventListener('close', function () {
+      if (d.returnValue === '' && edited(d)) {
+        d.showModal();
+        closeOrAsk(d);
+      }
+      if (!d.open) delete d.dataset.snapshot;
+    });
+  });
 
   /* ---- machine dialog ---- */
   var hostDialog = document.getElementById('host-dialog');
@@ -1012,7 +1073,7 @@
 
   /* Clicking the dimmed background closes a dialog. */
   document.querySelectorAll('dialog.dialog').forEach(function (d) {
-    d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+    d.addEventListener('click', function (e) { if (e.target === d) closeOrAsk(d); });
   });
 })();
 </script>
