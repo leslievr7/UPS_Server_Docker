@@ -31,7 +31,7 @@ ICONS = [
     'circle-check', 'circle-alert', 'triangle-alert', 'circle-x', 'info', 'loader-circle',
     'clock', 'timer', 'history', 'calendar-clock', 'circle-dot',
     # actions
-    'plus', 'pencil', 'trash-2', 'refresh-cw', 'x', 'chevron-down', 'copy', 'mail', 'bell',
+    'plus', 'pencil', 'trash-2', 'refresh-cw', 'undo-2', 'x', 'chevron-down', 'copy', 'mail', 'bell',
     'eye', 'eye-off',
     # device picker
     'plug', 'lightbulb', 'tv', 'printer', 'smartphone', 'router', 'speaker', 'cctv',

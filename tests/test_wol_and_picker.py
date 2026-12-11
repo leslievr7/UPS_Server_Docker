@@ -78,8 +78,8 @@ def test_settings_list_shows_wake_on_lan_badges(env, tmp_path, monkeypatch):
     html = signed_in(env).get('/config').get_data(as_text=True)
     assert 'WoL is off' in html and 'WoL support unsure' in html
     # The pop-up gets the reports and the sentinels, to warn while typing.
-    assert 'var wolReports = {"192.0.2.10": "off"};' in html
-    assert 'var sentinelIps = ["192.0.2.101", "192.0.2.102"];' in html
+    assert '"wolReports": {"192.0.2.10": "off"}' in html
+    assert '"sentinelIps": ["192.0.2.101", "192.0.2.102"]' in html
     assert 'This machine is added as a sentinel.' in html
 
 
