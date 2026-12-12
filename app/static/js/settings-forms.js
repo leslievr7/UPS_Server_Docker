@@ -363,6 +363,22 @@
     ask(lost, function () { location.href = a.href; });
   });
 
+  /* Forms with nothing saved to compare against (the password form): the
+     button stays greyed out until every required field has something in it,
+     like Save on the other tabs until there's an edit. */
+  function readyCheck() {
+    document.querySelectorAll('form[data-needs-input]').forEach(function (form) {
+      var empty = Array.prototype.some.call(form.querySelectorAll('[required]'), function (el) {
+        return !el.value;
+      });
+      form.querySelector('button[type="submit"]').setAttribute('aria-disabled', String(empty));
+    });
+  }
+  document.addEventListener('input', readyCheck);
+  document.addEventListener('reset', function () { setTimeout(readyCheck); });
+  document.addEventListener('settings:refreshed', readyCheck);
+  readyCheck();
+
   /* Closing the tab, reloading or going back. Browsers only allow their own
      wording here. */
   window.addEventListener('beforeunload', function (e) {

@@ -5,20 +5,7 @@
 {% set battery_on = c.get('BATTERY_ENABLED') == 'true' %}
 {% set test_mode_on = c.get('POWER_SIMULATION_MODE') == 'true' %}
 
-{# A switch row: title, optional help, and the switch itself. #}
-{# autosave="SETTING_KEY" saves the switch the moment it's flipped. #}
-{% macro switch(name, title, help=None, checked=False, id=None, autosave=None) -%}
-<label class="field setting-switch" data-orientation="horizontal">
-  <section>
-    <h3>{{ title }}</h3>
-    {% if help %}<p class="muted small">{{ help }}</p>{% endif %}
-  </section>
-  <input type="checkbox" role="switch" class="input" name="{{ name }}" value="true" id="{{ id or name }}"
-         {% if autosave %}data-autosave="{{ autosave }}"{% endif %} {% if checked %}checked{% endif %}>
-</label>
-{%- endmacro %}
-
-{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+{% from "_settings_macros.html" import switch, csrf, form_error with context %}
 
 {# Beside a Save button; only visible while that form has unsaved edits (settings-forms.js). #}
 {% macro unsaved() -%}
@@ -32,9 +19,6 @@
   {{ ui.icon(glyph) }}<span data-no-edits>{{ label }}</span><span data-unsaved hidden>{{ unsaved_label }}</span>
 </button>
 {%- endmacro %}
-
-{# Where settings-forms.js shows why a pop-up's form wasn't saved. #}
-{% macro form_error() %}<p class="field-warning form-error" role="alert" data-form-error hidden>{{ ui.icon('triangle-alert') }}<span></span></p>{% endmacro %}
 
 {% block content %}
 <div class="page-header">
@@ -452,7 +436,7 @@
   {# ============================================================ SECURITY #}
   <div role="tabpanel" id="panel-security" aria-labelledby="tab-security" tabindex="-1" hidden>
     <div class="stack stack-lg">
-      <form method="post" action="{{ url_for('change_password') }}" class="card" data-in-place>
+      <form method="post" action="{{ url_for('change_password') }}" class="card" data-in-place data-needs-input>
         {{ csrf() }}
         <header><h2>Change password</h2><p>Changing it signs out every other device.</p></header>
         <section class="form-grid">
@@ -531,105 +515,6 @@
   </div>
 </dialog>
 
-<dialog id="host-dialog" class="dialog form-dialog" aria-labelledby="host-dialog-title">
-  <div>
-    <header><h2 id="host-dialog-title">Add a machine</h2></header>
-    <section class="scrollbar">
-      <form method="post" id="host-form" action="{{ url_for('add_wake_host') }}" class="stack" data-add="{{ url_for('add_wake_host') }}" data-in-place>
-        {{ csrf() }}
-        <div class="field">
-          <label for="host-name">Name</label>
-          <input class="input" id="host-name" name="name" required placeholder="File server">
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="host-ip">IP address</label>
-            <input class="input mono" id="host-ip" name="ip" required placeholder="192.168.1.100">
-          </div>
-          <div class="field">
-            <label for="host-mac">MAC address</label>
-            <input class="input mono" id="host-mac" name="mac" required placeholder="00:11:32:AA:BB:CC">
-          </div>
-        </div>
-        <div class="field" id="host-sentinel" hidden>
-          <p class="field-warning">{{ ui.icon('triangle-alert') }}<span>This machine is added as a sentinel.</span></p>
-        </div>
-        <div class="field">
-          <label for="host-power-cut-trigger">In a power cut</label>
-          <div class="inline-choice">
-            {{ ui.select('power_cut', [('shutdown', 'Shut down'), ('keep', 'Keep running')], 'shutdown', id='host-power-cut') }}
-          </div>
-          <p id="host-power-cut-help"></p>
-          <p class="field-warning" id="host-old-script" hidden>{{ ui.icon('triangle-alert') }}<span>Its UPS script is too old to keep running. Until you update the script on this machine, it will still start shutting down {{ old_script_delay }} minutes into a power cut.</span></p>
-        </div>
-        <fieldset class="field" data-shutdown-only>
-          <legend>Start shutting down</legend>
-          <label class="checkbox-line"><input type="radio" class="input" name="start" value="now" id="host-start-now"> Immediately</label>
-          <label class="checkbox-line delay-after">
-            <input type="radio" class="input" name="start" value="after" id="host-start-after">
-            <span>After</span>
-            <input class="input" type="number" id="host-delay" name="shutdown_delay" min="1" max="1440" value="1"
-                   aria-label="Delay before it starts shutting down">
-            {{ ui.select('delay_unit', [('seconds', 'seconds'), ('minutes', 'minutes')], 'minutes', id='host-delay-unit') }}
-          </label>
-          <p id="host-delay-help">Its UPS script checks every 10 seconds (every 15 before version 4.6.0), so it starts within that time after the delay ends.</p>
-          <p class="field-warning" id="host-delay-rounded" hidden>{{ ui.icon('triangle-alert') }}<span></span></p>
-        </fieldset>
-        <div class="field">
-          <label for="host-when-back-trigger">When the power comes back</label>
-          <div class="inline-choice">
-            {{ ui.select('when_back', [('wake', 'Wake it up'), ('leave', "Don't wake it")], 'wake', id='host-when-back') }}
-          </div>
-          <p id="host-when-back-help"></p>
-          <p class="field-warning" id="host-no-wake" hidden>{{ ui.icon('triangle-alert') }}<span></span></p>
-        </div>
-        <div data-shutdown-only>
-          {{ switch('join_test_mode', 'Shut down during test mode', 'Rehearse with it when test mode is on.', id='host-test') }}
-        </div>
-        <details class="advanced">
-          <summary>Advanced</summary>
-          <div class="field">
-            <label for="host-broadcast">Broadcast address</label>
-            <input class="input mono" id="host-broadcast" name="broadcast_ip" placeholder="{{ c.get('DEFAULT_BROADCAST_IP', '') }}">
-            <p>Only if this machine is on a different network. Leave empty to use the default.</p>
-          </div>
-        </details>
-        <div id="host-battery" data-refresh style="display:contents">
-        {% if battery_on %}
-        {# Tells the server these fields were shown; without it a save would clear them. #}
-        <input type="hidden" name="battery_fields_present" value="1">
-        <fieldset class="stack battery-fields">
-          <legend>Battery rules</legend>
-          <div class="field">
-            <label for="host-power-source-trigger">Decides by</label>
-            {{ ui.select('power_source', [('sentinel', 'Sentinels (default)'), ('battery', 'Battery monitor'), ('both', 'Both must agree')], 'sentinel', id='host-power-source') }}
-          </div>
-          <p class="muted small">Leave a limit empty to use the default from the Battery tab.</p>
-          <div class="form-grid">
-            <div class="field"><label for="host-shutdown-soc">Turn off below charge (%)</label>
-              <input class="input" type="number" min="0" max="100" id="host-shutdown-soc" name="shutdown_soc"></div>
-            <div class="field"><label for="host-wol-min-soc">Wake only above charge (%)</label>
-              <input class="input" type="number" min="0" max="100" id="host-wol-min-soc" name="wol_min_soc"></div>
-            <div class="field"><label for="host-shutdown-voltage">Turn off below voltage (V)</label>
-              <input class="input" type="number" step="0.1" id="host-shutdown-voltage" name="shutdown_voltage"></div>
-            <div class="field"><label for="host-critical-voltage">Turn off immediately below (V)</label>
-              <input class="input" type="number" step="0.1" id="host-critical-voltage" name="critical_voltage"></div>
-            <div class="field"><label for="host-min-runtime">Turn off when runtime left is (min)</label>
-              <input class="input" type="number" min="0" id="host-min-runtime" name="min_runtime_minutes"></div>
-          </div>
-        </fieldset>
-        {% endif %}
-        </div>
-      </form>
-    </section>
-    {{ form_error() }}
-    <footer>
-      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
-      <button type="submit" class="btn" form="host-form" id="host-submit">Add machine</button>
-    </footer>
-  </div>
-</dialog>
-
 <dialog id="schedule-dialog" class="dialog form-dialog" aria-labelledby="schedule-dialog-title">
   <div>
     <header><h2 id="schedule-dialog-title">Add a schedule</h2></header>
@@ -675,34 +560,7 @@
   </div>
 </dialog>
 
-<dialog id="delete-dialog" class="dialog" aria-labelledby="delete-title" aria-describedby="delete-text">
-  <div>
-    <header>
-      <h2 id="delete-title">Delete?</h2>
-      <p id="delete-text">This can't be undone.</p>
-    </header>
-    <footer>
-      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
-      <form method="post" id="delete-form" data-in-place>{{ csrf() }}
-        <button type="submit" class="btn" data-variant="destructive" data-busy="Deleting…">{{ ui.icon('trash-2') }} Delete</button>
-      </form>
-    </footer>
-  </div>
-</dialog>
-
-{# Shown when a machine or schedule pop-up with edits is closed by Escape or a tap outside it. #}
-<dialog id="discard-dialog" class="dialog" aria-labelledby="discard-title" aria-describedby="discard-text">
-  <div>
-    <header>
-      <h2 id="discard-title">Discard your changes?</h2>
-      <p id="discard-text">What you've typed in this pop-up hasn't been saved.</p>
-    </header>
-    <footer>
-      <button type="button" class="btn" data-variant="outline" id="discard-keep">Keep editing</button>
-      <button type="button" class="btn" data-variant="destructive" id="discard-yes">Discard</button>
-    </footer>
-  </div>
-</dialog>
+{% include "_machine_dialogs.html" %}
 
 {# Shown by settings-forms.js when the page is left with unsaved edits. #}
 <dialog id="unsaved-dialog" class="dialog" aria-labelledby="unsaved-title" aria-describedby="unsaved-text">
@@ -723,9 +581,9 @@
 {% block extra_scripts %}
 {# What the script below needs to know; redrawn after a save, like the lists. #}
 <script type="application/json" id="settings-data" data-refresh>
-{{ {'hosts': wake_hosts, 'schedules': schedules, 'machineNotes': machine_notes, 'noWakePrefixes': no_wake_prefixes,
-    'wolReports': wol_reports, 'sentinelIps': sentinel_ips, 'broadcast': c.get('DEFAULT_BROADCAST_IP', '')} | tojson }}
+{{ {'schedules': schedules} | tojson }}
 </script>
+<script src="{{ url_for('static', filename='js/machine-form.js') }}"></script>
 <script>
 (function () {
   'use strict';
@@ -769,190 +627,7 @@
   /* settings-forms.js saved something and redrew what it changed. */
   document.addEventListener('settings:refreshed', function () { readData(); syncBattery(); });
 
-  /* A pop-up opens with its first field ready to type in. On a phone that would
-     cover it with the keyboard, so there it starts on its title instead. */
-  function openForm(dialog) {
-    var title = dialog.querySelector('h2');
-    var phone = matchMedia('(width < 40rem)').matches;
-    title.toggleAttribute('autofocus', phone);
-    if (phone) title.tabIndex = -1; else title.removeAttribute('tabindex');
-    dialog.querySelector('input:not([type="hidden"])').toggleAttribute('autofocus', !phone);
-    dialog.returnValue = '';
-    dialog.showModal();
-    dialog.dataset.snapshot = snapshot(dialog);
-  }
-
-  /* ---- a pop-up with edits asks before Escape or a tap outside throws them away ---- */
-  function snapshot(dialog) {
-    return JSON.stringify(Array.from(new FormData(dialog.querySelector('form'))));
-  }
-  function edited(dialog) {
-    return dialog.classList.contains('form-dialog') && dialog.dataset.snapshot !== undefined &&
-      snapshot(dialog) !== dialog.dataset.snapshot;
-  }
-  var discardDialog = document.getElementById('discard-dialog');
-  var askingFor = null;
-  function closeOrAsk(dialog) {
-    if (!edited(dialog)) { dialog.close('cancel'); return; }
-    askingFor = dialog;
-    discardDialog.showModal();
-  }
-  document.getElementById('discard-keep').addEventListener('click', function () { discardDialog.close(); });
-  document.getElementById('discard-yes').addEventListener('click', function () {
-    var dialog = askingFor;
-    discardDialog.close();
-    if (dialog) dialog.close('discard');
-  });
-  discardDialog.addEventListener('close', function () {
-    var dialog = askingFor;
-    askingFor = null;
-    if (dialog && dialog.open) {
-      var field = dialog.querySelector('input:not([type="hidden"])');
-      if (field) field.focus({ preventScroll: true });
-    }
-  });
-  document.querySelectorAll('dialog.form-dialog').forEach(function (d) {
-    d.addEventListener('cancel', function (e) {
-      if (!edited(d)) return;
-      e.preventDefault();
-      closeOrAsk(d);
-    });
-    /* Browsers may skip the cancel step on a second Escape in a row: open it again and ask. */
-    d.addEventListener('close', function () {
-      if (d.returnValue === '' && edited(d)) {
-        d.showModal();
-        closeOrAsk(d);
-      }
-      if (!d.open) delete d.dataset.snapshot;
-    });
-  });
-
-  /* ---- machine dialog ---- */
-  var hostDialog = document.getElementById('host-dialog');
-  var hostForm = document.getElementById('host-form');
-  var powerCut = document.getElementById('host-power-cut');
-  var whenBack = document.getElementById('host-when-back');
-  var hostMac = document.getElementById('host-mac');
-  var powerCutHelp = {
-    shutdown: 'Its UPS script shuts it down safely before the battery runs out.',
-    keep: 'It stays on until the power comes back or the battery runs flat.'
-  };
-  var whenBackHelp = {
-    wake: 'Sends it a wake-up signal over the network.',
-    leave: 'It starts by itself, or you start it.'
-  };
-  var wolWarnings = {
-    unsupported: "Its UPS script reports that this machine's network card doesn't support Wake-on-LAN.",
-    unsure: "This MAC address belongs to a Raspberry Pi. Raspberry Pi boards don't usually support Wake-on-LAN.",
-    off: "Its UPS script reports that Wake-on-LAN is turned off on this machine's network card."
-  };
-  /* Same order as machine_roles.wol_state. */
-  function wolState(ip, mac) {
-    var report = data.wolReports[ip];
-    if (report === 'unsupported') return 'unsupported';
-    if (data.noWakePrefixes.indexOf(macPrefix(mac)) !== -1) return 'unsure';
-    if (report === 'off') return 'off';
-    return null;
-  }
-  var hostSection = null;
-  var delayUnit = document.getElementById('host-delay-unit');
-  /* Same wording as machine_roles.delay_text. */
-  function delayText(seconds) {
-    var m = Math.floor(seconds / 60), s = seconds % 60;
-    return m ? m + ' min' + (s ? ' ' + s + ' s' : '') : s + ' s';
-  }
-  function syncDelay(active, note) {
-    var input = document.getElementById('host-delay');
-    var seconds = uiChoice(delayUnit) === 'seconds';
-    input.max = seconds ? 86400 : 1440;
-    var value = parseInt(input.value, 10) || 0;
-    /* Scripts before 4.6.0 only take whole minutes and round up (api.py). */
-    var rounded = active && note.no_seconds && seconds && value % 60 !== 0;
-    var warning = document.getElementById('host-delay-rounded');
-    warning.hidden = !rounded;
-    warning.querySelector('span').textContent = rounded
-      ? 'Its UPS script (' + (note.version || 'an older version') + ') only takes whole minutes, so it will wait ' +
-        delayText(Math.ceil(value / 60) * 60) + '. Update the script on this machine to use seconds.'
-      : '';
-  }
-  function macPrefix(value) { return (value || '').replace(/[^0-9a-f]/gi, '').slice(0, 6).toUpperCase(); }
-  function syncHostChoices() {
-    var off = uiChoice(powerCut) === 'shutdown';
-    var wake = uiChoice(whenBack) === 'wake';
-    document.getElementById('host-power-cut-help').textContent = powerCutHelp[off ? 'shutdown' : 'keep'];
-    document.getElementById('host-when-back-help').textContent = whenBackHelp[wake ? 'wake' : 'leave'];
-    hostForm.querySelectorAll('[data-shutdown-only]').forEach(function (el) { el.hidden = !off; });
-    /* A disabled field isn't sent, so a machine that keeps running saves no delay. */
-    /* The delay stays editable under "Immediately"; the server ignores it then. */
-    var after = document.getElementById('host-start-after').checked;
-    document.getElementById('host-delay').disabled = !off;
-    document.getElementById('host-test').disabled = !off;
-    var note = (hostSection && data.machineNotes[hostSection]) || {};
-    document.getElementById('host-old-script').hidden = off || !note.script_too_old;
-    syncDelay(off && after, note);
-    var ip = document.getElementById('host-ip').value.trim();
-    var wol = wolState(ip, hostMac.value);
-    var noWake = document.getElementById('host-no-wake');
-    noWake.hidden = !wake || !wol;
-    noWake.querySelector('span').textContent = wol ? wolWarnings[wol] : '';
-    document.getElementById('host-sentinel').hidden = data.sentinelIps.indexOf(ip) === -1;
-  }
-  [powerCut, whenBack, delayUnit].forEach(function (el) { el.addEventListener('change', syncHostChoices); });
-  ['host-start-now', 'host-start-after', 'host-delay'].forEach(function (id) {
-    document.getElementById(id).addEventListener('input', syncHostChoices);
-  });
-  /* Changing the delay or its unit picks "After". */
-  function pickAfter() {
-    document.getElementById('host-start-after').checked = true;
-    syncHostChoices();
-  }
-  document.getElementById('host-delay').addEventListener('focus', pickAfter);
-  delayUnit.addEventListener('change', pickAfter);
-  var hostFields = { NAME: 'host-name', IP: 'host-ip', MAC: 'host-mac', BROADCAST_IP: 'host-broadcast',
-    SHUTDOWN_SOC: 'host-shutdown-soc', WOL_MIN_SOC: 'host-wol-min-soc', SHUTDOWN_VOLTAGE: 'host-shutdown-voltage',
-    CRITICAL_VOLTAGE: 'host-critical-voltage', MIN_RUNTIME_MINUTES: 'host-min-runtime' };
-
-  function openHost(section) {
-    var h = section ? data.hosts[section] || {} : {};
-    hostForm.reset();
-    hostForm.action = section ? '/edit_wake_host/' + encodeURIComponent(section) : hostForm.dataset.add;
-    Object.keys(hostFields).forEach(function (key) {
-      var el = document.getElementById(hostFields[key]);
-      if (el) el.value = h[key] || '';
-    });
-    var delay = h.SHUTDOWN_DELAY_MINUTES;
-    var off = section ? (delay !== undefined && delay !== '') : true;
-    uiChoice(powerCut, off ? 'shutdown' : 'keep');
-    /* Same rule as machine_roles.delay_seconds. */
-    var seconds = /^\d+$/.test(h.SHUTDOWN_DELAY_SECONDS || '') ? parseInt(h.SHUTDOWN_DELAY_SECONDS, 10)
-      : (/^\d+$/.test(delay || '') ? parseInt(delay, 10) * 60 : 0);
-    var inSeconds = seconds % 60 !== 0;
-    document.getElementById(seconds > 0 ? 'host-start-after' : 'host-start-now').checked = true;
-    uiChoice(delayUnit, inSeconds ? 'seconds' : 'minutes');
-    document.getElementById('host-delay').value = seconds > 0 ? (inSeconds ? seconds : seconds / 60) : 1;
-    /* A machine switched over from "keep running" joins test mode by default. */
-    document.getElementById('host-test').checked = !off || h.IGNORE_SIMULATION !== 'true';
-    uiChoice(whenBack, (h.AUTO_WOL || 'true') !== 'false' ? 'wake' : 'leave');
-    hostSection = section;
-    var source = document.getElementById('host-power-source');
-    if (source) uiChoice(source, h.POWER_SOURCE || 'sentinel');
-    document.getElementById('host-dialog-title').textContent = section ? 'Edit ' + (h.NAME || 'machine') : 'Add a machine';
-    document.getElementById('host-submit').textContent = section ? 'Save changes' : 'Add machine';
-    document.getElementById('host-broadcast').placeholder = data.broadcast;
-    hostForm.querySelector('details.advanced').open = !!h.BROADCAST_IP;
-    syncHostChoices();
-    openForm(hostDialog);
-    hostDialog.querySelector('section').scrollTop = 0;
-  }
-
-  document.getElementById('host-ip').addEventListener('input', syncHostChoices);
-
-  /* Tidy MAC addresses as they are typed: 001132aabbcc -> 00:11:32:AA:BB:CC */
-  document.getElementById('host-mac').addEventListener('input', function (e) {
-    var hex = e.target.value.replace(/[^0-9a-f]/gi, '').slice(0, 12);
-    e.target.value = (hex.match(/.{1,2}/g) || []).join(':').toUpperCase();
-    syncHostChoices();
-  });
+  var openForm = window.machineForms.openForm;
 
   /* ---- schedule dialog ---- */
   var scheduleDialog = document.getElementById('schedule-dialog');
@@ -1052,39 +727,11 @@
     }
   });
 
-  /* ---- delete confirmation ---- */
-  var deleteDialog = document.getElementById('delete-dialog');
-
+  /* Machines, deleting and the background click are in machine-form.js. */
   document.addEventListener('click', function (e) {
     var el;
-    if ((el = e.target.closest('[data-host-add]'))) openHost(null);
-    else if ((el = e.target.closest('[data-host-edit]'))) openHost(el.dataset.hostEdit);
-    else if ((el = e.target.closest('[data-schedule-add]'))) openSchedule(null);
+    if ((el = e.target.closest('[data-schedule-add]'))) openSchedule(null);
     else if ((el = e.target.closest('[data-schedule-edit]'))) openSchedule(el.dataset.scheduleEdit);
-    else if ((el = e.target.closest('[data-delete]'))) {
-      document.getElementById('delete-form').action = el.dataset.delete;
-      document.getElementById('delete-title').textContent = 'Delete ' + el.dataset.deleteName + '?';
-      document.getElementById('delete-text').textContent = el.dataset.deleteKind === 'machine'
-        ? "It will no longer be woken after a power cut or shown on the dashboard. This can't be undone."
-        : "This can't be undone.";
-      deleteDialog.showModal();
-    }
-  });
-
-  /* The dashboard's Edit and Delete land here with ?edit= or ?delete=. */
-  (function () {
-    var asked = new URLSearchParams(location.search);
-    var section = asked.get('edit') || asked.get('delete');
-    if (!section || !data.hosts[section]) return;
-    history.replaceState(null, '', location.pathname + '#machines');
-    if (asked.get('edit')) { openHost(section); return; }
-    var button = document.querySelector('[data-host-edit="' + CSS.escape(section) + '"] ~ [data-delete]');
-    if (button) button.click();
-  })();
-
-  /* Clicking the dimmed background closes a dialog. */
-  document.querySelectorAll('dialog.dialog').forEach(function (d) {
-    d.addEventListener('click', function (e) { if (e.target === d) closeOrAsk(d); });
   });
 })();
 </script>

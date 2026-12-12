@@ -731,12 +731,13 @@ class PowerManager:
                              + self._battery_context() + self._shutdown_plan())
             self.real_fail_notified = True
             alert_sent = True
-            self._history(outage_history.cut_declared)
+            self._history(outage_history.cut_declared, now=self._check_time())
         elif state_changed and not self.real_power_offline:
             # Nothing is actually wrong - the simulation is forcing OFFLINE.
             self.notifier.send("SIMULATION_MODE", "[UPS] INFO: Power Outage Simulation Active",
                              "Power outage simulation is active. UPS status set to 'On Battery, Low Battery' for testing.")
-            self._history(lambda: outage_history.test_started(schedule=self._active_schedule_name()))
+            self._history(lambda: outage_history.test_started(
+                now=self._check_time(), schedule=self._active_schedule_name()))
 
         # Always save state to persist interruption flags (even if state hasn't changed)
         should_save = state_changed or self.simulation_interrupted or alert_sent
@@ -766,7 +767,7 @@ class PowerManager:
 
             if self.simulation_interrupted:
                 log.debug(f"Handling restoration after interrupted simulation. Interrupted flag: {self.simulation_interrupted}, Schedule info: {self.interrupted_schedule_info}")
-                self._history(outage_history.power_back)
+                self._history(outage_history.power_back, now=self._check_time())
 
                 # Check if we should restore simulation mode. Asking the
                 # schedule again rather than comparing HH:MM strings against a
@@ -822,10 +823,10 @@ class PowerManager:
                 # Previous state was regular simulation - send simulation stop notification
                 self.notifier.send("SIMULATION_MODE", "[UPS] INFO: Power Outage Simulation Stopped",
                                  f"Power outage simulation ended after ~{duration} mins.")
-                self._history(outage_history.test_ended)
+                self._history(outage_history.test_ended, now=self._check_time())
             else:
                 # Previous state was real power failure - send power restored notification
-                self._history(outage_history.power_back)
+                self._history(outage_history.power_back, now=self._check_time())
                 self.notifier.send("POWER_RESTORED", "[UPS] INFO: Power Restored",
                                  f"Power restored after ~{duration} mins. Waiting {wol_delay} mins for WoL."
                                  + self._battery_context())
@@ -1141,6 +1142,10 @@ class PowerManager:
             record(*args, **kwargs)
         except Exception as e:
             log.warning(f"Could not update the power-cut history: {e}")
+
+    def _check_time(self):
+        """When this check began (see run()); now, outside a check."""
+        return getattr(self, 'check_started', None)
 
     def _active_schedule_name(self):
         """Name of the schedule that has test mode on right now, or None."""
@@ -1868,6 +1873,11 @@ class PowerManager:
         """
         log.info(f"--- Power check initiated (iteration {iteration + 1}/{CHECK_ITERATIONS}) ---")
         self.iteration = iteration
+        # The history stamps a change of state with the time this check began.
+        # Clients are told about it part-way through the check, and they stamp
+        # their own reports, so a later stamp put a client's countdown before
+        # the test or power cut that caused it.
+        self.check_started = int(time.time())
         try:
             self._load_state()
 

@@ -87,14 +87,30 @@ def test_regions_redrawn_after_a_save_have_an_id(page):
     ids = [re.search(r'\bid="([^"]+)"', tag).group(1)
            for tag in re.findall(r'<[^>]*\bdata-refresh\b[^>]*>', page)]
     assert set(ids) == {'test-mode-region', 'panel-machines', 'panel-schedules',
-                        'test-mode-dialog', 'host-battery', 'settings-data'}
+                        'test-mode-dialog', 'host-battery', 'settings-data', 'machine-data'}
 
 
 def test_page_data_is_readable_json(page):
     data = json.loads(re.search(r'id="settings-data"[^>]*>(.*?)</script>', page, re.S).group(1))
-    assert data['hosts']['WAKE_HOST_1']['NAME'] == 'Proxmox'
     assert data['schedules']['SCHEDULE_1']['TIME'] == '03:00'
-    assert data['broadcast'] == '192.0.2.255'
+    machines = json.loads(re.search(r'id="machine-data"[^>]*>(.*?)</script>', page, re.S).group(1))
+    assert machines['hosts']['WAKE_HOST_1']['NAME'] == 'Proxmox'
+    assert machines['broadcast'] == '192.0.2.255'
+
+
+def test_the_dashboard_edits_machines_in_place(env):  # noqa: F811
+    """Edit and Delete in a machine's details open the same pop-ups as Settings,
+    on the dashboard, instead of going to Settings."""
+    page = signed_in(env).get('/').get_data(as_text=True)
+    for element in ('host-dialog', 'host-form', 'delete-dialog', 'delete-form', 'discard-dialog',
+                    'machine-data', 'machine-edit', 'machine-delete'):
+        assert f'id="{element}"' in page, element
+    assert 'js/machine-form.js' in page and '?edit=' not in page
+    script = open(os.path.join(APP, 'static', 'js', 'machine-form.js')).read()
+    for element in re.findall(r"getElementById\('([^']+)'\)", script):
+        # Only while the battery monitor is on; only on the Settings page.
+        if element not in ('host-power-source', 'settings'):
+            assert f'id="{element}"' in page, element
 
 
 # The script reads the outcome off the page a save leads to: an error message

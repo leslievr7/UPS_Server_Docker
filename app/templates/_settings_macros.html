@@ -1,0 +1,23 @@
+{#
+  Form pieces shared by the Settings page and the machine pop-ups (_machine_dialogs.html).
+  Import with: {% from "_settings_macros.html" import switch, csrf, form_error with context %}
+#}
+{% import "_ui.html" as ui %}
+
+{# A switch row: title, optional help, and the switch itself. #}
+{# autosave="SETTING_KEY" saves the switch the moment it's flipped. #}
+{% macro switch(name, title, help=None, checked=False, id=None, autosave=None) -%}
+<label class="field setting-switch" data-orientation="horizontal">
+  <section>
+    <h3>{{ title }}</h3>
+    {% if help %}<p class="muted small">{{ help }}</p>{% endif %}
+  </section>
+  <input type="checkbox" role="switch" class="input" name="{{ name }}" value="true" id="{{ id or name }}"
+         {% if autosave %}data-autosave="{{ autosave }}"{% endif %} {% if checked %}checked{% endif %}>
+</label>
+{%- endmacro %}
+
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{# Where a pop-up shows why its form wasn't saved. #}
+{% macro form_error() %}<p class="field-warning form-error" role="alert" data-form-error hidden>{{ ui.icon('triangle-alert') }}<span></span></p>{% endmacro %}

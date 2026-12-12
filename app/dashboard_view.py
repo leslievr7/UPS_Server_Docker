@@ -192,7 +192,7 @@ def machine_card_text(kind, delay_seconds, has_mac, auto_wol, wol):
     elif not auto_wol:
         waking, wake_detail = "Isn't woken", 'Not woken automatically'
     else:
-        waking, wake_detail = 'Wakes automatically', 'Woken with Wake-on-LAN'
+        waking, wake_detail = 'Wakes automatically', 'Woken with WoL'
         if wol == 'off':
             waking, wake_detail = "Can't be woken", 'Set to wake, but Wake-on-LAN is off'
         elif wol == 'unsupported':

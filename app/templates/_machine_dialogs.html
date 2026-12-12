@@ -1,0 +1,139 @@
+{#
+  The machine pop-up, the delete confirmation and the "Discard your changes?"
+  question, shared by the Settings page and the dashboard. machine-form.js runs them.
+  Needs mf = web_gui.machine_form_context(): data (as JSON for the script),
+  battery_on and old_script_delay.
+#}
+{% import "_ui.html" as ui %}
+{% from "_settings_macros.html" import switch, csrf, form_error with context %}
+
+{# What machine-form.js needs to know; redrawn after a save. #}
+<script type="application/json" id="machine-data" data-refresh>{{ mf.data | tojson }}</script>
+
+<dialog id="host-dialog" class="dialog form-dialog" aria-labelledby="host-dialog-title">
+  <div>
+    <header><h2 id="host-dialog-title">Add a machine</h2></header>
+    <section class="scrollbar">
+      <form method="post" id="host-form" action="{{ url_for('add_wake_host') }}" class="stack" data-add="{{ url_for('add_wake_host') }}" data-in-place>
+        {{ csrf() }}
+        <div class="field">
+          <label for="host-name">Name</label>
+          <input class="input" id="host-name" name="name" required placeholder="File server">
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="host-ip">IP address</label>
+            <input class="input mono" id="host-ip" name="ip" required placeholder="192.168.1.100">
+          </div>
+          <div class="field">
+            <label for="host-mac">MAC address</label>
+            <input class="input mono" id="host-mac" name="mac" required placeholder="00:11:32:AA:BB:CC">
+          </div>
+        </div>
+        <div class="field" id="host-sentinel" hidden>
+          <p class="field-warning">{{ ui.icon('triangle-alert') }}<span>This machine is added as a sentinel.</span></p>
+        </div>
+        <div class="field">
+          <label for="host-power-cut-trigger">In a power cut</label>
+          <div class="inline-choice">
+            {{ ui.select('power_cut', [('shutdown', 'Shut down'), ('keep', 'Keep running')], 'shutdown', id='host-power-cut') }}
+          </div>
+          <p id="host-power-cut-help"></p>
+          <p class="field-warning" id="host-old-script" hidden>{{ ui.icon('triangle-alert') }}<span>Its UPS script is too old to keep running. Until you update the script on this machine, it will still start shutting down {{ mf.old_script_delay }} minutes into a power cut.</span></p>
+        </div>
+        <fieldset class="field" data-shutdown-only>
+          <legend>Start shutting down</legend>
+          <label class="checkbox-line"><input type="radio" class="input" name="start" value="now" id="host-start-now"> Immediately</label>
+          <label class="checkbox-line delay-after">
+            <input type="radio" class="input" name="start" value="after" id="host-start-after">
+            <span>After</span>
+            <input class="input" type="number" id="host-delay" name="shutdown_delay" min="1" max="1440" value="1"
+                   aria-label="Delay before it starts shutting down">
+            {{ ui.select('delay_unit', [('seconds', 'seconds'), ('minutes', 'minutes')], 'minutes', id='host-delay-unit') }}
+          </label>
+          <p id="host-delay-help">Its UPS script checks every 10 seconds (every 15 before version 4.6.0), so it starts within that time after the delay ends.</p>
+          <p class="field-warning" id="host-delay-rounded" hidden>{{ ui.icon('triangle-alert') }}<span></span></p>
+        </fieldset>
+        <div class="field">
+          <label for="host-when-back-trigger">When the power comes back</label>
+          <div class="inline-choice">
+            {{ ui.select('when_back', [('wake', 'Wake it up'), ('leave', "Don't wake it")], 'wake', id='host-when-back') }}
+          </div>
+          <p id="host-when-back-help"></p>
+          <p class="field-warning" id="host-no-wake" hidden>{{ ui.icon('triangle-alert') }}<span></span></p>
+        </div>
+        <div data-shutdown-only>
+          {{ switch('join_test_mode', 'Shut down during test mode', 'Rehearse with it when test mode is on.', id='host-test') }}
+        </div>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="field">
+            <label for="host-broadcast">Broadcast address</label>
+            <input class="input mono" id="host-broadcast" name="broadcast_ip" placeholder="{{ mf.data.broadcast }}">
+            <p>Only if this machine is on a different network. Leave empty to use the default.</p>
+          </div>
+        </details>
+        <div id="host-battery" data-refresh style="display:contents">
+        {% if mf.battery_on %}
+        {# Tells the server these fields were shown; without it a save would clear them. #}
+        <input type="hidden" name="battery_fields_present" value="1">
+        <fieldset class="stack battery-fields">
+          <legend>Battery rules</legend>
+          <div class="field">
+            <label for="host-power-source-trigger">Decides by</label>
+            {{ ui.select('power_source', [('sentinel', 'Sentinels (default)'), ('battery', 'Battery monitor'), ('both', 'Both must agree')], 'sentinel', id='host-power-source') }}
+          </div>
+          <p class="muted small">Leave a limit empty to use the default from the Battery tab.</p>
+          <div class="form-grid">
+            <div class="field"><label for="host-shutdown-soc">Turn off below charge (%)</label>
+              <input class="input" type="number" min="0" max="100" id="host-shutdown-soc" name="shutdown_soc"></div>
+            <div class="field"><label for="host-wol-min-soc">Wake only above charge (%)</label>
+              <input class="input" type="number" min="0" max="100" id="host-wol-min-soc" name="wol_min_soc"></div>
+            <div class="field"><label for="host-shutdown-voltage">Turn off below voltage (V)</label>
+              <input class="input" type="number" step="0.1" id="host-shutdown-voltage" name="shutdown_voltage"></div>
+            <div class="field"><label for="host-critical-voltage">Turn off immediately below (V)</label>
+              <input class="input" type="number" step="0.1" id="host-critical-voltage" name="critical_voltage"></div>
+            <div class="field"><label for="host-min-runtime">Turn off when runtime left is (min)</label>
+              <input class="input" type="number" min="0" id="host-min-runtime" name="min_runtime_minutes"></div>
+          </div>
+        </fieldset>
+        {% endif %}
+        </div>
+      </form>
+    </section>
+    {{ form_error() }}
+    <footer>
+      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
+      <button type="submit" class="btn" form="host-form" id="host-submit">Add machine</button>
+    </footer>
+  </div>
+</dialog>
+
+<dialog id="delete-dialog" class="dialog" aria-labelledby="delete-title" aria-describedby="delete-text">
+  <div>
+    <header>
+      <h2 id="delete-title">Delete?</h2>
+      <p id="delete-text">This can't be undone.</p>
+    </header>
+    <footer>
+      <button type="button" class="btn" data-variant="outline" onclick="this.closest('dialog').close('cancel')">Cancel</button>
+      <form method="post" id="delete-form" data-in-place>{{ csrf() }}
+        <button type="submit" class="btn" data-variant="destructive" data-busy="Deleting…">{{ ui.icon('trash-2') }} Delete</button>
+      </form>
+    </footer>
+  </div>
+</dialog>
+
+{# Shown when a machine or schedule pop-up with edits is closed by Escape or a tap outside it. #}
+<dialog id="discard-dialog" class="dialog" aria-labelledby="discard-title" aria-describedby="discard-text">
+  <div>
+    <header>
+      <h2 id="discard-title">Discard your changes?</h2>
+      <p id="discard-text">What you've typed in this pop-up hasn't been saved.</p>
+    </header>
+    <footer>
+      <button type="button" class="btn" data-variant="outline" id="discard-keep">Keep editing</button>
+      <button type="button" class="btn" data-variant="destructive" id="discard-yes">Discard</button>
+    </footer>
+  </div>
+</dialog>

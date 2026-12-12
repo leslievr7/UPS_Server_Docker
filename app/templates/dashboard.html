@@ -37,19 +37,32 @@
 
 <dialog id="machine-dialog" class="dialog" aria-labelledby="machine-dialog-title">
   <div>
-    <header><h2 id="machine-dialog-title">Machine</h2></header>
+    <header>
+      <h2 id="machine-dialog-title">Machine</h2>
+      {% if mf %}
+      {# machine-form.js opens these on top; data-* are filled in by fillDetails() below. #}
+      <div class="machine-actions">
+        <button type="button" class="btn" data-variant="ghost" data-size="icon" id="machine-edit" data-host-edit
+                aria-label="Edit" data-tooltip="Edit" data-side="bottom">{{ ui.icon('pencil') }}</button>
+        <button type="button" class="btn" data-variant="ghost" data-size="icon" id="machine-delete"
+                data-delete data-delete-kind="machine"
+                aria-label="Delete" data-tooltip="Delete" data-side="bottom">{{ ui.icon('trash-2') }}</button>
+      </div>
+      {% endif %}
+    </header>
     <section id="machine-dialog-body"></section>
     <footer>
-      <a class="btn delete-link" data-variant="ghost" id="machine-delete" href="#">{{ ui.icon('trash-2') }} Delete</a>
-      <button type="button" class="btn" data-variant="outline" autofocus onclick="this.closest('dialog').close()">Close</button>
-      <a class="btn" id="machine-edit" href="#">{{ ui.icon('pencil') }} Edit</a>
+      <button type="button" class="btn" autofocus onclick="this.closest('dialog').close()">Done</button>
     </footer>
   </div>
 </dialog>
 
+{% if mf %}{% include "_machine_dialogs.html" %}{% endif %}
+
 {% endblock %}
 
 {% block extra_scripts %}
+{% if mf %}<script src="{{ url_for('static', filename='js/machine-form.js') }}"></script>{% endif %}
 <script>
 (function () {
   'use strict';
@@ -163,21 +176,37 @@
   /* ---- a machine's details: tap anywhere on its card, or its "i" button ---- */
   var details = document.getElementById('machine-dialog');
   var detailsFor = null;
+  var editButton = document.getElementById('machine-edit');
+  var deleteButton = document.getElementById('machine-delete');
+  function openDetails(section) {
+    detailsFor = section;
+    details.showModal();
+    fillDetails();
+  }
+  /* Edit and Delete open on top of the details, so Cancel comes back to them. */
   function fillDetails() {
     if (!detailsFor || !details.open) return;
     var t = live.querySelector('template[data-details-for="' + CSS.escape(detailsFor) + '"]');
     if (!t) { details.close(); return; }  // it was deleted meanwhile
     document.getElementById('machine-dialog-title').textContent = t.dataset.name;
     document.getElementById('machine-dialog-body').replaceChildren(t.content.cloneNode(true));
+    if (editButton) {
+      editButton.dataset.hostEdit = detailsFor;
+      editButton.setAttribute('aria-label', 'Edit ' + t.dataset.name);
+    }
+    if (deleteButton) deleteButton.setAttribute('aria-label', 'Delete ' + t.dataset.name);
+    if (deleteButton) {
+      deleteButton.dataset.delete = '{{ url_for("delete_wake_host", section="SECTION") }}'
+        .replace('SECTION', encodeURIComponent(detailsFor));
+      deleteButton.dataset.deleteName = t.dataset.name;
+    }
   }
-  function openDetails(section) {
-    detailsFor = section;
-    var key = encodeURIComponent(section);
-    document.getElementById('machine-edit').href = '{{ url_for("config") }}?edit=' + key + '#machines';
-    document.getElementById('machine-delete').href = '{{ url_for("config") }}?delete=' + key + '#machines';
-    details.showModal();
-    fillDetails();
-  }
+  /* Saved in the machine pop-up: show it now rather than at the next refresh.
+     After a delete the details close too, as there's nothing left to show. */
+  document.addEventListener('machines:changed', function (e) {
+    if (e.detail.form.id === 'delete-form') details.close();
+    refresh();
+  });
   live.addEventListener('click', function (event) {
     var card = event.target.closest('.machine[data-section]');
     if (!card) return;

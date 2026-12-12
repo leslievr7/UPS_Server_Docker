@@ -315,6 +315,24 @@ def get_ups_clients_from_wake_hosts(wake_hosts):
             }
     return ups_clients
 
+def machine_form_context(pm_config, wake_hosts, client_statuses, no_wake_prefixes=None):
+    """What _machine_dialogs.html needs, on the Settings page and the dashboard."""
+    if no_wake_prefixes is None:
+        no_wake_prefixes = machine_roles.no_wake_prefixes()
+    return {
+        'data': {
+            'hosts': wake_hosts,
+            'machineNotes': machine_roles.machine_notes(wake_hosts, client_statuses, no_wake_prefixes),
+            'noWakePrefixes': no_wake_prefixes,
+            'wolReports': machine_roles.wol_reports(client_statuses),
+            'sentinelIps': network_scan.configured_sentinels(pm_config),
+            'broadcast': pm_config.get('DEFAULT_BROADCAST_IP', ''),
+        },
+        'battery_on': pm_config.get('BATTERY_ENABLED') == 'true',
+        'old_script_delay': machine_roles.OLD_SCRIPT_DELAY,
+    }
+
+
 # --- Routes ---
 
 @app.route('/')
@@ -332,15 +350,23 @@ def index():
     except Exception as e:  # a missing or damaged record never breaks the dashboard
         app.logger.warning(f"Could not read the power-cut history: {e}")
         last_cut = None
-    return render_template('dashboard.html', view=view, last_cut=last_cut)
+    try:  # Edit and Delete on a machine's details
+        pm_config, wake_hosts, _ = read_power_manager_config()
+        mf = machine_form_context(pm_config, wake_hosts, get_client_statuses())
+    except Exception as e:
+        app.logger.warning(f"Could not prepare the machine pop-up: {e}")
+        mf = None
+    return render_template('dashboard.html', view=view, last_cut=last_cut, mf=mf)
 
 
 @app.route('/history')
 def history():
     """Past power cuts and test runs, newest first."""
     try:
+        _, wake_hosts, _ = read_power_manager_config()
+        names = {h['IP']: h.get('NAME') or h['IP'] for h in wake_hosts.values() if h.get('IP')}
         view = history_view.build_history(outage_history.load_history(),
-                                          outage_history.load_current())
+                                          outage_history.load_current(), names=names)
     except Exception as e:
         app.logger.error(f"Error building the history page: {e}", exc_info=True)
         flash(f'Error loading the history: {str(e)}', 'error')
@@ -387,9 +413,7 @@ def config():
                              test_mode_acting=test_mode_acting,
                              wake_hosts=wake_hosts,
                              machine_notes=machine_notes,
-                             no_wake_prefixes=no_wake_prefixes,
-                             wol_reports=machine_roles.wol_reports(client_statuses),
-                             sentinel_ips=network_scan.configured_sentinels(pm_config),
+                             mf=machine_form_context(pm_config, wake_hosts, client_statuses, no_wake_prefixes),
                              old_script_delay=machine_roles.OLD_SCRIPT_DELAY,
                              ups_clients=ups_clients,
                              schedules=schedules,

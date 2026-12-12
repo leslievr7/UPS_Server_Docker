@@ -82,7 +82,7 @@ def _timeline(incident):
             add(t, 'activity', 'muted', 'A sentinel answered again',
                 None if incident.get('kind') == 'test' else "It wasn't a power cut.")
         elif kind == 'declared':
-            note = ("Still silent on the next check." if incident.get('silence_at')
+            note = ("Sentinels remained silent." if incident.get('silence_at')
                     and incident['silence_at'] < t else None)
             if incident.get('during_test'):
                 note = ((note + ' ') if note else '') + 'Test mode was switched off.'
@@ -97,13 +97,13 @@ def _timeline(incident):
             add(t, 'flask-conical', 'info', 'Test mode ended')
         elif kind == 'countdown':
             seconds = e.get('seconds')
-            add(t, 'timer', 'warning', f'{name} started its shutdown countdown',
+            add(t, 'timer', 'warning', f'{name} started shutdown countdown',
                 f'{duration(seconds)} to go.' if seconds else None)
         elif kind == 'cancelled':
             add(t, 'circle-check', 'success', f'{name} cancelled its shutdown',
                 'Before its countdown ended.')
         elif kind == 'shutdown':
-            note = None
+            note = "No countdown"
             if m.get('countdown_at'):
                 note = f"After a {duration(t - m['countdown_at'])} countdown."
             add(t, 'power-off', 'warning', f'{name} started shutting down', note)
@@ -113,7 +113,7 @@ def _timeline(incident):
         elif kind == 'wol_sent':
             note = (f"{duration(t - ended_at)} after {_ended_word(incident)}."
                     if ended_at and t >= ended_at else None)
-            add(t, 'power', 'info', f'Wake-on-LAN sent to {name}', note)
+            add(t, 'power', 'info', f'WoL sent to {name}', note)
         elif kind == 'no_answer':
             waited = e.get('waited')
             note = (f"Still silent {waited} min after the wake-up signal. " if waited is not None
@@ -133,7 +133,7 @@ def _timeline(incident):
             since = _woken_at(m) or m.get('shutdown_at')
             what = 'the wake-up signal' if _woken_at(m) else 'it started shutting down'
             add(t, 'circle-check', 'success', f'{name} answered again',
-                f"{duration(t - since)} after {what}." if since and t >= since else None)
+                f"~{duration(t - since)} after {what}." if since and t >= since else None)
     return items
 
 
@@ -148,7 +148,7 @@ def _machine_rows(incident, closed):
             facts.append(('Started shutting down', clock(m['shutdown_at'])))
             if m.get('back_at'):
                 facts.append(('Answered again', clock(m['back_at'])))
-                facts.append(('Off for', duration(m['back_at'] - m['shutdown_at'])))
+                facts.append(('Off for', '~' + duration(m['back_at'] - m['shutdown_at'])))
             else:
                 facts.append(('Answered again', 'Not when this was closed' if closed else 'Not yet'))
             tone = 'warning' if m.get('no_answer_at') or not m.get('back_at') else 'muted'
@@ -156,7 +156,7 @@ def _machine_rows(incident, closed):
         elif _woken_at(m):
             # No UPS script: all the server knows is that it was off and woken.
             if m.get('wol_at') and m.get('wol_at') == _woken_at(m):
-                facts = [('Wake-on-LAN sent', clock(m['wol_at']))]
+                facts = [('WoL sent', clock(m['wol_at']))]
             else:
                 facts = [('Woken by hand', clock(m['manual_wake_at']))]
             if m.get('back_at'):
@@ -199,10 +199,10 @@ def _summary(incident, closed):
 
     parts = []
     for m in back:
-        parts.append(f"{m['name']} was off for {duration(m['back_at'] - m['shutdown_at'])}.")
+        parts.append(f"{m['name']} was off for ~{duration(m['back_at'] - m['shutdown_at'])}.")
     for m in woken:
         if m.get('back_at'):
-            parts.append(f"{m['name']} was woken and answered {duration(m['back_at'] - _woken_at(m))} later.")
+            parts.append(f"{m['name']} was woken and answered ~{duration(m['back_at'] - _woken_at(m))} later.")
     for m in missing:
         what = 'shut down' if m.get('shutdown_at') else 'was woken'
         parts.append(f"{m['name']} {what} and {'was still off when this was closed' if closed else 'hasn’t answered yet'}.")
@@ -247,7 +247,7 @@ def _build_wake(incident, now, in_progress):
 
     parts = []
     for m in answered:
-        parts.append(f"{m['name']} answered {duration(m['back_at'] - m['manual_wake_at'])} "
+        parts.append(f"{m['name']} answered ~{duration(m['back_at'] - m['manual_wake_at'])} "
                      "after the wake-up signal.")
     for m in already:
         parts.append(f"{m['name']} was already answering pings.")
@@ -264,7 +264,7 @@ def _build_wake(incident, now, in_progress):
         length, unit = duration((incident.get('closed_at') or now) - start), 'without an answer'
         outcome = (f"{silent[0]['name']} didn't answer", 'warning', 'triangle-alert')
     elif answered:
-        length = duration(max(m['back_at'] for m in answered) - start)
+        length = '~' + duration(max(m['back_at'] for m in answered) - start)
         unit = 'to answer'
         outcome = ('Answered', 'success', 'circle-check')
     else:
@@ -333,6 +333,8 @@ def build_incident(incident, now, now_local=None, in_progress=False):
     length = duration((end or now) - start)
     if not end:
         unit += ' so far'
+    elif kind in ('cut', 'blip'):
+        length = '~' + length  # measured by the sentinel pings, every 10 s
 
     if kind == 'blip':
         summary = 'Every sentinel went silent, then one answered again before it counted as a power cut.'
@@ -378,16 +380,36 @@ def build_incident(incident, now, now_local=None, in_progress=False):
 
 # --- The page ---------------------------------------------------------------------
 
-def build_history(history, current, now=None, now_local=None):
-    """Everything history.html needs: incidents grouped by month, newest first."""
+def renamed(incident, names):
+    """A copy of the incident using each machine's name today.
+
+    The record keeps the name a machine had at the time; machines are known by
+    their address, so one renamed since is shown by its new name. A machine
+    that's gone from Settings, or changed address, keeps its old name.
+    """
+    if not incident or not names:
+        return incident
+    copy = dict(incident)
+    copy['machines'] = {ip: dict(m, name=names[ip]) if ip in names else m
+                        for ip, m in (incident.get('machines') or {}).items()}
+    copy['events'] = [dict(e, name=names[e['ip']]) if e.get('ip') in names else e
+                      for e in incident.get('events') or []]
+    return copy
+
+
+def build_history(history, current, now=None, now_local=None, names=None):
+    """Everything history.html needs: incidents grouped by month, newest first.
+
+    names: {ip: name} for the machines in Settings now (see renamed()).
+    """
     now = int(now if now is not None else datetime.now().timestamp())
     now_local = now_local or datetime.now()
 
     entries = []
     if current:
-        entries.append(build_incident(current, now, now_local, in_progress=True))
+        entries.append(build_incident(renamed(current, names), now, now_local, in_progress=True))
     for incident in reversed(history.get('incidents') or []):
-        entries.append(build_incident(incident, now, now_local))
+        entries.append(build_incident(renamed(incident, names), now, now_local))
 
     # The newest power cut or test run starts open; one-line entries have nothing to open.
     for entry in entries:
