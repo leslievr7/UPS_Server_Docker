@@ -346,6 +346,12 @@ code, kbd, .mono { font-family: var(--font-mono); font-size: 0.8125rem; }
 .sentinel-tile[data-up="false"] .sentinel-text { opacity: 0.6; }
 .sentinel-tile[data-up="false"] .sentinel-dot { background: transparent; border: 2px solid var(--destructive); box-shadow: none; }
 .sentinel-tile .info-tip { margin: 0 -0.25rem; }
+/* The maker and MAC bubble sits under its own tile, as wide as the tile. Centred
+   on the icon at the right edge, it stuck out past the screen even while hidden,
+   so a phone let the page be zoomed out and the details sheet came out too wide. */
+.sentinel-tile { position: relative; }
+.sentinel-tile .info-tip { position: static; }
+.sentinel-tile .info-tip > [role="tooltip"] { left: 0; right: 0; transform: none; width: auto; max-width: none; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
